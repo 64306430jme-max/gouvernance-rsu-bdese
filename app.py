@@ -468,6 +468,8 @@ with st.sidebar:
             options=SECTEURS_ESS,
             index=0,
         )
+        if secteur_ess_sel == "Autres (Moyenne ESS)":
+            st.caption("ℹ️ Moyenne globale ESS : à réserver aux structures hors secteurs listés.")
         taille_ess_sel = st.selectbox(
             "Taille de la structure ESS",
             options=TAILLES_ESS,
