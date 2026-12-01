@@ -479,7 +479,10 @@ def generer_texte_md_propre(
     if diag["texte_filiere"]:
         lines.append(f"- Point de vigilance opérationnel : {diag['texte_filiere']}")
 
-    lines.extend(["", "## 2. Synthèse chiffrée"])
+    lines.extend([
+        "",
+        "## 2. Synthèse chiffrée",
+    ])
     for _, r in df_comp.iterrows():
         lines.append(f"- {r.iloc[0]} : {r.iloc[1]} (Repère : {r.iloc[2]} | Écart : {r.iloc[3]} | Projection {an_fin} : {r.iloc[4]})")
 
@@ -560,7 +563,6 @@ with st.sidebar:
         options=[
             "🧭 Gouvernance Stratégique",
             "⚙️ Pilotage Opérationnel",
-            "📸 Arrêt sur image (12 mois)",
             "📥 Importer mes fichiers",
         ],
         index=0,
@@ -617,14 +619,6 @@ df_infra_courante = (
 
 con = duckdb.connect(database=":memory:")
 con.register("infra_courante", df_infra_courante)
-
-est_public = type_struct == "Collectivité territoriale"
-lbl_ms = "Masse Salariale — Chap. 012" if est_public else "Masse Salariale / Charges personnel"
-lbl_socle = "GVT & mesures nationales (socle %/an)" if est_public else "Socle / Glissement salarial (%/an)"
-lbl_pol_sal = "Politique salariale / RIFSEEP (%/an)" if est_public else "Politique salariale / NAO (%/an)"
-lbl_avantages = "Action sociale & PSC cible (+5 ans, €/agent)" if est_public else "Avantages / Œuvres sociales cible (+5 ans, €/pers.)"
-lbl_perimetre = "Filière" if est_public else "Service / Pôle"
-lbl_emploi_stable = "Part titulaires / CDI (%)" if est_public else "Part CDI (%)"
 
 
 # ==============================================================================
@@ -725,352 +719,16 @@ if "Importer" in mode_vue:
 
 
 # ==============================================================================
-# 4B. VUE ARRÊT SUR IMAGE ANNUEL (12 MOIS ÉCOULÉS — CONSULTATIONS & AUDIT CDC)
-# ==============================================================================
-elif "Arrêt sur image" in mode_vue:
-    st.title("📸 Arrêt sur image annuel (12 mois écoulés — Consultations & Audit)")
-    st.caption(f"Structure : {st.session_state['org_active']} • Repère : {libelle_ref} • Ancienneté : {anciennete_sel}")
-    afficher_bloc_pedagogique_et_normes()
-
-    annees_dispos = (
-        sorted([int(a) for a in df_infra_all["annee"].dropna().unique()], reverse=True)
-        if (not df_infra_all.empty and "annee" in df_infra_all.columns)
-        else []
-    )
-
-    col_ctx1, col_ctx2, col_ctx3 = st.columns([1.1, 1.4, 1.5])
-    with col_ctx1:
-        if annees_dispos:
-            annee_arret = st.selectbox("Exercice / période de 12 mois", options=annees_dispos, index=0)
-        else:
-            annee_arret = annee_courante
-    with col_ctx2:
-        cadre_audit = st.selectbox(
-            "Cadre de l'arrêt sur image",
-            options=[
-                "Consultation annuelle (RSU / BDESE / Instances)",
-                "Audit de soutenabilité RH & Masse salariale (CDC)",
-                "Revue annuelle opérateur / projet territorial",
-            ],
-            index=0,
-        )
-    with col_ctx3:
-        st.markdown("**Paramètres complémentaires de l'exercice (optionnel)**")
-        c_emp_stab, c_at = st.columns(2)
-        with c_emp_stab:
-            part_emploi_stable = st.number_input(lbl_emploi_stable, min_value=0.0, max_value=100.0, value=82.0, step=1.0)
-        with c_at:
-            nb_at_annuel = st.number_input("Accidents du travail / service (an)", min_value=0, max_value=500, value=6, step=1)
-
-    if annees_dispos:
-        df_arret = df_infra_all[df_infra_all["annee"] == annee_arret].copy()
-        nb_mois_couverts = int(df_arret["mois"].nunique()) if "mois" in df_arret.columns else 0
-
-        if nb_mois_couverts < 12:
-            st.warning(
-                f"Périmètre partiel : l'exercice {annee_arret} comporte {nb_mois_couverts} mois renseigné(s) sur 12. "
-                "L'arrêt sur image consolide les mois disponibles à ce stade."
-            )
-
-        budget_12m = float(df_arret["budget_vote_ke"].sum()) if "budget_vote_ke" in df_arret.columns else 0.0
-        depense_12m = float(df_arret["depense_012_ke"].sum()) if "depense_012_ke" in df_arret.columns else 0.0
-        hsup_12m = float(df_arret["heures_sup"].sum()) if "heures_sup" in df_arret.columns else 0.0
-        vacants_12m = float(df_arret["postes_vacants_90j"].max()) if "postes_vacants_90j" in df_arret.columns else 0.0
-        cdd_12m = float(df_arret["fins_cdd_30j"].sum()) if "fins_cdd_30j" in df_arret.columns else 0.0
-        mois_max_ar = int(df_arret["mois"].max()) if ("mois" in df_arret.columns and not df_arret.empty) else 12
-        etp_ar = float(df_arret[df_arret["mois"] == mois_max_ar]["etp"].sum()) if "etp" in df_arret.columns else 0.0
-
-        poids_etp = df_arret["etp"].clip(lower=0) if "etp" in df_arret.columns else pd.Series(dtype=float)
-        if not poids_etp.empty and poids_etp.sum() > 0:
-            abs_12m = float((df_arret["absenteisme_pct"] * poids_etp).sum() / poids_etp.sum())
-        else:
-            abs_12m = float(df_arret["absenteisme_pct"].mean()) if "absenteisme_pct" in df_arret.columns else 0.0
-
-        form_socle = 0.90 if df_hist.empty else float(df_hist.sort_values("annee").iloc[-1].get("formation_pct", 0.90))
-        oeuv_socle = 605.0 if df_hist.empty else float(df_hist.sort_values("annee").iloc[-1].get("oeuvres_soc_eur", 605.0))
-        emp_socle = 52.0 if df_hist.empty else float(df_hist.sort_values("annee").iloc[-1].get("score_marque_emp", 52.0))
-        rse_socle = 59.0 if df_hist.empty else float(df_hist.sort_values("annee").iloc[-1].get("score_rse", 59.0))
-
-        ecart_bud_ke = depense_12m - budget_12m
-        ecart_bud_pct = ((ecart_bud_ke / budget_12m) * 100.0) if budget_12m > 0 else 0.0
-        ecart_abs_rep = abs_12m - moy_abs_ref
-
-        delta_abs_n1 = None
-        delta_ms_n1 = None
-        annee_prec = annee_arret - 1
-        if not df_infra_all.empty and annee_prec in df_infra_all["annee"].values:
-            df_n1 = df_infra_all[df_infra_all["annee"] == annee_prec]
-            ms_n1 = float(df_n1["depense_012_ke"].sum()) if "depense_012_ke" in df_n1.columns else 0.0
-            p_n1 = df_n1["etp"].clip(lower=0) if "etp" in df_n1.columns else pd.Series(dtype=float)
-            abs_n1 = float((df_n1["absenteisme_pct"] * p_n1).sum() / p_n1.sum()) if (not p_n1.empty and p_n1.sum() > 0) else float(df_n1["absenteisme_pct"].mean())
-            delta_abs_n1 = abs_12m - abs_n1
-            delta_ms_n1 = ((depense_12m - ms_n1) / ms_n1 * 100.0) if ms_n1 > 0 else None
-        elif not df_hist.empty and annee_prec in df_hist["annee"].values:
-            row_n1 = df_hist[df_hist["annee"] == annee_prec].iloc[0]
-            ms_n1 = float(row_n1.get("chapitre_012_ke", 0.0) or 0.0)
-            abs_n1 = float(row_n1.get("absenteisme_pct", 0.0) or 0.0)
-            delta_abs_n1 = abs_12m - abs_n1
-            delta_ms_n1 = ((depense_12m - ms_n1) / ms_n1 * 100.0) if ms_n1 > 0 else None
-
-        st.subheader(f"1. État figé sur {nb_mois_couverts} mois — Exercice {annee_arret} ({cadre_audit})")
-        badge_ms, _, _, _ = evaluer_feu("derapage_012", ecart_bud_pct, df_ref)
-        badge_abs, _, _, _ = evaluer_feu("absenteisme", abs_12m, df_ref)
-        badge_emp, _, _, moy_m = evaluer_feu("marque_emp", emp_socle, df_ref)
-        _, _, _, moy_r = evaluer_feu("score_rse", rse_socle, df_ref)
-
-        c1, c2, c3, c4 = st.columns(4)
-        delta_ms_txt = f" • vs {annee_prec} : <b>{delta_ms_n1:+.1f}%</b>" if delta_ms_n1 is not None else ""
-        with c1:
-            st.markdown(
-                f"""<div class="kpi-card">
-                    <div class="kpi-title">{lbl_ms} ({annee_arret})</div>
-                    <div class="kpi-value">{fmt_fr(depense_12m)} k€</div>
-                    <div class="kpi-sub">Écart vs voté : <b>{ecart_bud_pct:+.2f}%</b> ({fmt_fr(ecart_bud_ke, 1)} k€){delta_ms_txt} • {etp_ar:.1f} ETP<br>{badge_ms}</div>
-                </div>""",
-                unsafe_allow_html=True,
-            )
-
-        delta_abs_txt = f" • vs {annee_prec} : <b>{delta_abs_n1:+.2f} pt</b>" if delta_abs_n1 is not None else ""
-        with c2:
-            st.markdown(
-                f"""<div class="kpi-card">
-                    <div class="kpi-title">Absentéisme moyen ({annee_arret})</div>
-                    <div class="kpi-value">{abs_12m:.2f} %</div>
-                    <div class="kpi-sub">Repère : <b>{moy_abs_ref:.1f} %</b> (Écart : <b>{ecart_abs_rep:+.2f} pt</b>){delta_abs_txt}<br>{badge_abs}</div>
-                </div>""",
-                unsafe_allow_html=True,
-            )
-
-        with c3:
-            st.markdown(
-                f"""<div class="kpi-card">
-                    <div class="kpi-title">Stabilité emploi &amp; AT ({annee_arret})</div>
-                    <div class="kpi-value">{part_emploi_stable:.0f} % • {int(nb_at_annuel)} AT</div>
-                    <div class="kpi-sub">{lbl_emploi_stable} • {fmt_fr(hsup_12m)} h sup. • {int(vacants_12m)} vacants &gt;90j<br><span class="badge-orange">🟠 Contrôle annuel RH</span></div>
-                </div>""",
-                unsafe_allow_html=True,
-            )
-
-        with c4:
-            st.markdown(
-                f"""<div class="kpi-card">
-                    <div class="kpi-title">Formation, Avantages &amp; RSE</div>
-                    <div class="kpi-value">{form_socle:.2f}% • {oeuv_socle:.0f}€</div>
-                    <div class="kpi-sub">Marque : <b>{emp_socle:.0f}/100</b> (Rep. {moy_m:.0f}) • RSE : <b>{rse_socle:.0f}/100</b> (Rep. {moy_r:.0f})<br>{badge_emp}</div>
-                </div>""",
-                unsafe_allow_html=True,
-            )
-
-        st.subheader("2. Déroulé mensuel & Répartition par périmètre")
-        col_a1, col_a2 = st.columns(2)
-
-        df_m12 = (
-            df_arret.groupby("mois", as_index=False)
-            .agg(
-                budget_m=("budget_vote_ke", "sum"),
-                depense_m=("depense_012_ke", "sum"),
-                abs_m=("absenteisme_pct", "mean"),
-                hsup_m=("heures_sup", "sum"),
-            )
-            .sort_values("mois")
-        )
-
-        df_f12 = (
-            df_arret.groupby("filiere", as_index=False)
-            .agg(
-                etp_fin=("etp", "last"),
-                budget_f=("budget_vote_ke", "sum"),
-                depense_f=("depense_012_ke", "sum"),
-                abs_f=("absenteisme_pct", "mean"),
-                hsup_f=("heures_sup", "sum"),
-            )
-            .sort_values("abs_f", ascending=False)
-        )
-        df_f12["ecart_pct"] = np.where(
-            df_f12["budget_f"] > 0,
-            ((df_f12["depense_f"] - df_f12["budget_f"]) / df_f12["budget_f"]) * 100.0,
-            0.0,
-        )
-
-        with col_a1:
-            fig_m12 = go.Figure()
-            fig_m12.add_trace(
-                go.Bar(
-                    x=df_m12["mois"],
-                    y=df_m12["depense_m"],
-                    name="Dépense mensuelle (k€)",
-                    marker_color="#1d4ed8",
-                )
-            )
-            fig_m12.add_trace(
-                go.Scatter(
-                    x=df_m12["mois"],
-                    y=df_m12["budget_m"],
-                    name="Budget voté / mois (k€)",
-                    mode="lines+markers",
-                    line=dict(color="#f59e0b", width=2.5, dash="dash"),
-                )
-            )
-            fig_m12.update_layout(
-                title=dict(text=f"Exécution mensuelle {annee_arret} (k€)", y=0.97, x=0.0, xanchor="left"),
-                xaxis_title="Mois (1 à 12)",
-                yaxis_title="k€",
-                height=370,
-                legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="left", x=0),
-                margin=dict(l=20, r=20, t=50, b=85),
-            )
-            st.plotly_chart(fig_m12, use_container_width=True)
-
-        with col_a2:
-            colors_f = [
-                "#dc2626" if x > (moy_abs_ref + 0.8) else ("#f59e0b" if x > (moy_abs_ref - 0.5) else "#10b981")
-                for x in df_f12["abs_f"]
-            ]
-            fig_f12 = go.Figure(
-                go.Bar(
-                    x=df_f12["abs_f"],
-                    y=df_f12["filiere"],
-                    orientation="h",
-                    marker_color=colors_f,
-                    text=[f"{v:.1f}% ({e:+.1f}%)" for v, e in zip(df_f12["abs_f"], df_f12["ecart_pct"])],
-                    textposition="auto",
-                )
-            )
-            fig_f12.add_vline(x=moy_abs_ref, line_dash="dot", line_color="#1e293b")
-            fig_f12.update_layout(
-                title=dict(text=f"Absentéisme par {lbl_perimetre.lower()} vs repère ({moy_abs_ref:.1f} %)", y=0.97, x=0.0, xanchor="left"),
-                xaxis_title="%",
-                height=370,
-                margin=dict(l=20, r=20, t=50, b=60),
-            )
-            st.plotly_chart(fig_f12, use_container_width=True)
-
-        st.subheader("3. Tableau annuel détaillé par périmètre")
-        df_tab_arret = pd.DataFrame(
-            {
-                lbl_perimetre: df_f12["filiere"],
-                "Effectif": df_f12["etp_fin"].apply(lambda x: f"{x:.1f} ETP"),
-                "Budget 12m": df_f12["budget_f"].apply(lambda x: f"{fmt_fr(x, 1)} k€"),
-                "Réalisé 12m": df_f12["depense_f"].apply(lambda x: f"{fmt_fr(x, 1)} k€"),
-                "Écart budget": df_f12["ecart_pct"].apply(lambda x: f"{x:+.2f} %"),
-                "Absentéisme moy.": df_f12["abs_f"].apply(lambda x: f"{x:.2f} %"),
-                "Écart repère abs.": (df_f12["abs_f"] - moy_abs_ref).apply(lambda x: f"{x:+.2f} pt"),
-                "Heures sup. 12m": df_f12["hsup_f"].apply(lambda x: f"{fmt_fr(x)} h"),
-            }
-        )
-        st.dataframe(df_tab_arret, use_container_width=True, hide_index=True)
-
-        st.subheader(f"4. Compte-rendu annuel ({annee_arret}) — Consultations & Audit CDC")
-        pire_f_arret = df_f12.iloc[0] if not df_f12.empty else None
-        texte_pire_arret = (
-            f"Le périmètre le plus exposé sur l'exercice {annee_arret} est **{pire_f_arret['filiere']}** "
-            f"(absentéisme moyen **{pire_f_arret['abs_f']:.2f} %**, écart budgétaire **{pire_f_arret['ecart_pct']:+.2f} %**, "
-            f"**{fmt_fr(pire_f_arret['hsup_f'])} h** supplémentaires)."
-            if pire_f_arret is not None
-            else ""
-        )
-        texte_n1_arret = ""
-        if delta_abs_n1 is not None or delta_ms_n1 is not None:
-            parts_n1 = []
-            if delta_ms_n1 is not None:
-                parts_n1.append(f"évolution de masse salariale de **{delta_ms_n1:+.2f} %** vs {annee_prec}")
-            if delta_abs_n1 is not None:
-                parts_n1.append(f"évolution d'absentéisme de **{delta_abs_n1:+.2f} point(s)** vs {annee_prec}")
-            texte_n1_arret = f" Comparaison interannuelle ({annee_arret} vs {annee_prec}) : " + " et ".join(parts_n1) + "."
-
-        st.markdown(f"- **Cadre et soutenabilité budgétaire ({annee_arret}) :** dans le cadre « {cadre_audit} » (repère : {libelle_ref} • {anciennete_sel}), sur {nb_mois_couverts} mois consolidés, la masse salariale s'élève à **{fmt_fr(depense_12m)} k€** pour **{fmt_fr(budget_12m)} k€** votés (écart : **{ecart_bud_pct:+.2f} %**, soit **{fmt_fr(ecart_bud_ke, 1)} k€**), pour **{etp_ar:.1f} ETP** en fin de période.{texte_n1_arret}")
-        st.markdown(f"- **Santé au travail, sécurité et absentéisme ({annee_arret}) :** absentéisme moyen pondéré de **{abs_12m:.2f} %** (écart : **{ecart_abs_rep:+.2f} pt** vs repère {moy_abs_ref:.1f} %), **{int(nb_at_annuel)} accident(s) du travail / de service** recensé(s). {texte_pire_arret}")
-        st.markdown(f"- **Stabilité de l'emploi, charge et politique RH ({annee_arret}) :** {lbl_emploi_stable.lower()} à **{part_emploi_stable:.0f} %**, **{fmt_fr(hsup_12m)} h supplémentaires** cumulées, **{int(vacants_12m)} poste(s) vacant(s) &gt; 90 j** (max), **{int(cdd_12m)} fin(s) de CDD**, effort de formation à **{form_socle:.2f} %** et avantages/action sociale/PSC à **{oeuv_socle:.0f} €/pers.**")
-        st.markdown("- **Points de vigilance d'audit et de consultation annuelle :** vérifier la soutenabilité des charges de personnel au regard des financements/recettes, la couverture des postes sensibles et la cohérence entre les tensions d'organisation (heures sup., absences, AT) et les actions de prévention/formation.")
-
-        rows_arret_html = []
-        for _, r in df_tab_arret.iterrows():
-            rows_arret_html.append("<tr>" + "".join(f"<td>{html.escape(str(v))}</td>" for v in r.values) + "</tr>")
-        th_arret_html = "".join(f"<th>{html.escape(str(c))}</th>" for c in df_tab_arret.columns)
-
-        html_arret_complet = f"""<!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<title>Arrêt sur image annuel {annee_arret} — {html.escape(st.session_state['org_active'])}</title>
-<style>
-  body {{ font-family: Arial, sans-serif; color: #111827; margin: 28px; line-height: 1.5; }}
-  h1 {{ font-size: 20px; margin-bottom: 4px; color: #0f172a; }}
-  .meta {{ font-size: 13px; color: #475569; margin-bottom: 18px; }}
-  h2 {{ font-size: 15px; margin-top: 22px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; color: #1e293b; }}
-  table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }}
-  th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }}
-  th {{ background: #f1f5f9; font-weight: bold; }}
-  .print-btn {{ background: #2563eb; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-bottom: 16px; }}
-  @media print {{ .no-print {{ display: none; }} body {{ margin: 12px; }} }}
-</style>
-</head>
-<body>
-  <div class="no-print">
-    <button class="print-btn" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button>
-  </div>
-  <h1>Arrêt sur image annuel ({annee_arret}) — Consultations &amp; Audit</h1>
-  <div class="meta">
-    Structure : <strong>{html.escape(st.session_state['org_active'])}</strong> | Cadre : <strong>{html.escape(cadre_audit)}</strong> | Repère : <strong>{html.escape(libelle_ref)}</strong> | Mois : <strong>{nb_mois_couverts}/12</strong>
-  </div>
-  <h2>1. Chiffres clés de l'exercice {annee_arret}</h2>
-  <ul>
-    <li><strong>Masse salariale :</strong> {fmt_fr(depense_12m)} k€ vs {fmt_fr(budget_12m)} k€ votés ({ecart_bud_pct:+.2f} %, soit {fmt_fr(ecart_bud_ke, 1)} k€) • Effectif fin de période : {etp_ar:.1f} ETP.</li>
-    <li><strong>Absentéisme moyen pondéré &amp; AT :</strong> {abs_12m:.2f} % (écart vs repère {moy_abs_ref:.1f} % : {ecart_abs_rep:+.2f} pt) • {int(nb_at_annuel)} accidents du travail/service.</li>
-    <li><strong>Emploi stable, heures sup. &amp; RH :</strong> {html.escape(lbl_emploi_stable)} : {part_emploi_stable:.0f} % • {fmt_fr(hsup_12m)} h sup. • {int(vacants_12m)} vacants &gt; 90 j (max) • {int(cdd_12m)} fins CDD • Formation : {form_socle:.2f} % • Avantages/PSC : {oeuv_socle:.0f} €/pers.</li>
-  </ul>
-  <h2>2. Détail par périmètre ({annee_arret})</h2>
-  <table><thead><tr>{th_arret_html}</tr></thead><tbody>{''.join(rows_arret_html)}</tbody></table>
-  <h2>3. Note de synthèse</h2>
-  <p>Bilan annuel figé pour les consultations annuelles obligatoires (RSU / BDESE / instances) et revues d'audit.</p>
-</body>
-</html>"""
-
-        md_arret = "\n".join([
-            f"# Arrêt sur image annuel ({annee_arret}) — {st.session_state['org_active']}",
-            f"- Cadre : {cadre_audit}",
-            f"- Repère : {libelle_ref}",
-            f"- Mois consolidés : {nb_mois_couverts}/12",
-            f"- Masse salariale : {fmt_fr(depense_12m)} k€ ({ecart_bud_pct:+.2f} % vs voté) • Absentéisme moyen : {abs_12m:.2f} % (repère : {moy_abs_ref:.1f} %) • AT : {int(nb_at_annuel)} • {lbl_emploi_stable} : {part_emploi_stable:.0f} % • Heures sup. : {fmt_fr(hsup_12m)} h",
-            "",
-            "## Détail par périmètre",
-            *[f"- {r.iloc[0]} : effectif {r.iloc[1]}, budget {r.iloc[2]}, réalisé {r.iloc[3]} ({r.iloc[4]}), absentéisme {r.iloc[5]} ({r.iloc[6]}), heures sup. {r.iloc[7]}" for _, r in df_tab_arret.iterrows()],
-        ])
-
-        ca1, ca2, ca3 = st.columns(3)
-        with ca1:
-            st.download_button(
-                f"⬇️ Bilan annuel {annee_arret} imprimable / PDF (.html)",
-                data=html_arret_complet.encode("utf-8"),
-                file_name=f"arret_sur_image_{st.session_state['org_active']}_{annee_arret}.html",
-                mime="text/html",
-            )
-        with ca2:
-            st.download_button(
-                f"⬇️ Compte-rendu annuel {annee_arret} (.md)",
-                data=md_arret.encode("utf-8"),
-                file_name=f"arret_sur_image_{st.session_state['org_active']}_{annee_arret}.md",
-                mime="text/markdown",
-            )
-        with ca3:
-            st.download_button(
-                f"⬇️ Tableau annuel {annee_arret} (.csv)",
-                data=df_tab_arret.to_csv(index=False, sep=";").encode("utf-8-sig"),
-                file_name=f"arret_sur_image_{st.session_state['org_active']}_{annee_arret}.csv",
-                mime="text/csv",
-            )
-
-    elif not df_hist.empty:
-        st.info("Aucune donnée mensuelle (12 mois) n'est chargée pour cette structure : voici la synthèse issue de l'historique annuel enregistré.")
-        st.dataframe(df_hist.sort_values("annee", ascending=False), use_container_width=True, hide_index=True)
-    else:
-        st.info("Aucune donnée mensuelle ni historique n'est encore chargée pour cette structure. Utilisez la vue **📥 Importer mes fichiers** pour importer vos données annuelles ou mensuelles.")
-
-
-# ==============================================================================
 # 5. VUES 1 & 2 : GOUVERNANCE STRATÉGIQUE & PILOTAGE OPÉRATIONNEL
 # ==============================================================================
 else:
+    est_public = type_struct == "Collectivité territoriale"
+    lbl_ms = "Masse Salariale — Chap. 012" if est_public else "Masse Salariale / Charges personnel"
+    lbl_socle = "GVT & mesures nationales (socle %/an)" if est_public else "Socle / Glissement salarial (%/an)"
+    lbl_pol_sal = "Politique salariale / RIFSEEP (%/an)" if est_public else "Politique salariale / NAO (%/an)"
+    lbl_avantages = "Action sociale & PSC cible (+5 ans, €/agent)" if est_public else "Avantages / Œuvres sociales cible (+5 ans, €/pers.)"
+    lbl_perimetre = "Filière" if est_public else "Service / Pôle"
+
     with st.sidebar:
         st.divider()
         st.markdown(f"### 🎛️ Simulateur (+5 ans dès {annee_courante + 1})")
@@ -1443,78 +1101,22 @@ else:
                     f"{pire_f['abs_moyen']} % (repère : {moy_abs_ref:.1f} %) et un écart budgétaire de {pire_f['derive_pct']:+.1f} %."
                 )
 
-        st.subheader("📋 Registre des Plans d'Action Correctifs (avec volet financier)")
-        liste_f_act = [
-            "Technique / Opérations",
-            "Accueil / Animation / Services",
-            "Administration / Support",
-            "Soins / Médico-social",
-            "Sécurité / Prévention",
-            "Transverse / Direction",
-        ]
-        col_tab, col_form = st.columns([1.9, 1.1])
+        st.subheader("📋 Registre des Plans d'Action Correctifs (Supabase)")
+        liste_f_act = ["Technique / Opérations", "Accueil / Animation / Services", "Administration / Support", "Soins / Médico-social", "Sécurité / Prévention", "Transverse / Direction"]
+        col_tab, col_form = st.columns([1.8, 1.2])
         with col_form:
             with st.form("ajout_action_form", clear_on_submit=True):
-                st.markdown("**➕ Nouvelle action & chiffrage**")
+                st.markdown("**➕ Nouvelle action opérationnelle**")
                 f_cible = st.selectbox(f"{lbl_perimetre} concerné(e)", liste_f_act)
-                ind_cible = st.selectbox(
-                    "Indicateur ciblé",
-                    ["Absentéisme / AT", "Attractivité recrutement", "Dépassement Heures Sup", "Formation obligatoire", "Mobilité RSE"],
-                )
+                ind_cible = st.selectbox("Indicateur ciblé", ["Absentéisme / AT", "Attractivité recrutement", "Dépassement Heures Sup", "Formation obligatoire", "Mobilité RSE"])
                 libelle_act = st.text_input("Description de l'action")
                 resp_act = st.text_input("Pilote", value="DRH / Direction")
-                col_fin1, col_fin2 = st.columns(2)
-                with col_fin1:
-                    bud_act_ke = st.number_input("Budget estimé (k€)", min_value=0.0, max_value=2000.0, value=15.0, step=1.0)
-                with col_fin2:
-                    gain_act_ke = st.number_input("Gain / Coûts évités (k€)", min_value=0.0, max_value=2000.0, value=25.0, step=1.0)
                 statut_act = st.selectbox("Statut", ["En cours", "À arbitrer", "Validé"])
                 if st.form_submit_button("Enregistrer sur Supabase") and libelle_act.strip():
-                    ajouter_plan_action(
-                        f_cible,
-                        ind_cible,
-                        libelle_act.strip(),
-                        resp_act,
-                        statut_act,
-                        st.session_state["org_active"],
-                        budget_estime_ke=bud_act_ke,
-                        gain_estime_ke=gain_act_ke,
-                    )
+                    ajouter_plan_action(f_cible, ind_cible, libelle_act.strip(), resp_act, statut_act, st.session_state["org_active"])
                     st.cache_data.clear()
                     st.success("Action sauvegardée.")
                     st.rerun()
 
         with col_tab:
-            df_act = lister_plans_action(st.session_state["org_active"])
-            if df_act.empty:
-                st.info("Aucune action enregistrée pour cette structure.")
-            else:
-                tot_bud = float(df_act["budget_estime_ke"].sum())
-                tot_gain = float(df_act["gain_estime_ke"].sum())
-                tot_net = tot_gain - tot_bud
-                m1, m2, m3 = st.columns(3)
-                m1.metric("Budget actions cumulé", f"{fmt_fr(tot_bud, 1)} k€")
-                m2.metric("Gains / Coûts évités", f"{fmt_fr(tot_gain, 1)} k€")
-                m3.metric("Solde net estimé", f"{fmt_fr(tot_net, 1)} k€")
-
-                df_aff = pd.DataFrame(
-                    {
-                        "Périmètre": df_act["filiere"],
-                        "Indicateur": df_act["indicateur_cible"],
-                        "Action": df_act["action_libelle"],
-                        "Pilote": df_act["responsable"],
-                        "Budget": df_act["budget_estime_ke"].apply(lambda x: f"{fmt_fr(x, 1)} k€"),
-                        "Gain est.": df_act["gain_estime_ke"].apply(lambda x: f"{fmt_fr(x, 1)} k€"),
-                        "Solde net": (df_act["gain_estime_ke"] - df_act["budget_estime_ke"]).apply(lambda x: f"{x:+.1f} k€"),
-                        "Statut": df_act["statut"],
-                    }
-                )
-                st.dataframe(
-                    df_aff,
-                    use_container_width=True,
-                    hide_index=True,
-                    column_config={
-                        "Action": st.column_config.TextColumn("Action", width="large"),
-                        "Statut": st.column_config.TextColumn("Statut", width="small"),
-                    },
-                )
+            st.dataframe(lister_plans_action(st.session_state["org_active"]), use_container_width=True, hide_index=True)
