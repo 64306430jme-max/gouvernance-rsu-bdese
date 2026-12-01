@@ -136,21 +136,23 @@ def obtenir_referentiel_benchmark(
         moy_rse = round(float(np.clip(56.0 + ajust_taille_rse + delta_anc_rse, 25, 90)), 0)
         moy_marque = 62.0
         moy_turnover = round(max(3.0, 8.2 + delta_anc_turnover), 1)
+        moy_egalite = 76.0
+        moy_emploi_stable = 84.0
         moy_derap = 0.5
         libelle_ref = f"Collectivité — {taille_coll} • {anciennete}"
 
     elif type_structure == "Structure ESS":
         base_ess = {
-            "Autres (Moyenne ESS)": {"abs": 9.1, "delai": 76.0, "oeuvres": 635.0, "form": 1.30, "rse": 58.0, "marque": 60.0, "turn": 9.5},
-            "Action sociale, Médico-social & Handicap (ESMS)": {"abs": 11.4, "delai": 92.0, "oeuvres": 620.0, "form": 1.35, "rse": 54.0, "marque": 55.0, "turn": 12.2},
-            "Santé & Soins": {"abs": 10.6, "delai": 88.0, "oeuvres": 660.0, "form": 1.40, "rse": 57.0, "marque": 57.0, "turn": 11.0},
-            "Éducation, Formation & Éducation populaire": {"abs": 7.8, "delai": 66.0, "oeuvres": 580.0, "form": 1.45, "rse": 60.0, "marque": 62.0, "turn": 8.8},
-            "Sport, Culture, Loisirs & Tourisme social": {"abs": 8.2, "delai": 64.0, "oeuvres": 520.0, "form": 1.15, "rse": 59.0, "marque": 61.0, "turn": 11.5},
-            "Insertion, Économie circulaire & Transition écologique": {"abs": 8.9, "delai": 70.0, "oeuvres": 560.0, "form": 1.35, "rse": 67.0, "marque": 60.0, "turn": 13.0},
-            "Banque, Assurance, Mutuelles & Coopératives": {"abs": 7.2, "delai": 58.0, "oeuvres": 820.0, "form": 1.55, "rse": 65.0, "marque": 68.0, "turn": 7.4},
+            "Autres (Moyenne ESS)": {"abs": 9.1, "delai": 76.0, "oeuvres": 635.0, "form": 1.30, "rse": 58.0, "marque": 60.0, "turn": 9.5, "egal": 78.0, "stable": 83.0},
+            "Action sociale, Médico-social & Handicap (ESMS)": {"abs": 11.4, "delai": 92.0, "oeuvres": 620.0, "form": 1.35, "rse": 54.0, "marque": 55.0, "turn": 12.2, "egal": 79.0, "stable": 85.0},
+            "Santé & Soins": {"abs": 10.6, "delai": 88.0, "oeuvres": 660.0, "form": 1.40, "rse": 57.0, "marque": 57.0, "turn": 11.0, "egal": 77.0, "stable": 84.0},
+            "Éducation, Formation & Éducation populaire": {"abs": 7.8, "delai": 66.0, "oeuvres": 580.0, "form": 1.45, "rse": 60.0, "marque": 62.0, "turn": 8.8, "egal": 80.0, "stable": 80.0},
+            "Sport, Culture, Loisirs & Tourisme social": {"abs": 8.2, "delai": 64.0, "oeuvres": 520.0, "form": 1.15, "rse": 59.0, "marque": 61.0, "turn": 11.5, "egal": 76.0, "stable": 75.0},
+            "Insertion, Économie circulaire & Transition écologique": {"abs": 8.9, "delai": 70.0, "oeuvres": 560.0, "form": 1.35, "rse": 67.0, "marque": 60.0, "turn": 13.0, "egal": 75.0, "stable": 72.0},
+            "Banque, Assurance, Mutuelles & Coopératives": {"abs": 7.2, "delai": 58.0, "oeuvres": 820.0, "form": 1.55, "rse": 65.0, "marque": 68.0, "turn": 7.4, "egal": 81.0, "stable": 91.0},
         }.get(
             secteur_ess,
-            {"abs": 9.1, "delai": 76.0, "oeuvres": 635.0, "form": 1.30, "rse": 58.0, "marque": 60.0, "turn": 9.5},
+            {"abs": 9.1, "delai": 76.0, "oeuvres": 635.0, "form": 1.30, "rse": 58.0, "marque": 60.0, "turn": 9.5, "egal": 78.0, "stable": 83.0},
         )
 
         delta_taille_abs = {
@@ -172,20 +174,22 @@ def obtenir_referentiel_benchmark(
         moy_rse = round(float(np.clip(base_ess["rse"] + delta_taille_rse + delta_anc_rse, 25, 92)), 0)
         moy_marque = round(base_ess["marque"], 0)
         moy_turnover = round(max(3.0, base_ess["turn"] + delta_anc_turnover), 1)
+        moy_egalite = round(base_ess["egal"], 0)
+        moy_emploi_stable = round(base_ess["stable"], 0)
         moy_derap = 0.6
         libelle_ref = f"ESS — {secteur_ess} • {taille_ess} • {anciennete}"
 
     else:
         base_prive = {
-            "Autres (Moyenne Entreprises)": {"abs": 6.8, "delai": 54.0, "oeuvres": 740.0, "form": 1.50, "rse": 56.0, "marque": 64.0, "turn": 10.5},
-            "Industrie": {"abs": 7.4, "delai": 62.0, "oeuvres": 790.0, "form": 1.55, "rse": 58.0, "marque": 62.0, "turn": 8.9},
-            "Services & Conseil": {"abs": 5.2, "delai": 48.0, "oeuvres": 850.0, "form": 1.70, "rse": 60.0, "marque": 68.0, "turn": 13.5},
-            "Commerce & Distribution": {"abs": 7.6, "delai": 45.0, "oeuvres": 650.0, "form": 1.25, "rse": 53.0, "marque": 59.0, "turn": 14.2},
-            "BTP & Construction": {"abs": 7.9, "delai": 56.0, "oeuvres": 710.0, "form": 1.35, "rse": 54.0, "marque": 60.0, "turn": 11.8},
-            "Santé, Hôtellerie & Services aux personnes": {"abs": 8.7, "delai": 58.0, "oeuvres": 590.0, "form": 1.20, "rse": 52.0, "marque": 56.0, "turn": 15.0},
+            "Autres (Moyenne Entreprises)": {"abs": 6.8, "delai": 54.0, "oeuvres": 740.0, "form": 1.50, "rse": 56.0, "marque": 64.0, "turn": 10.5, "egal": 77.0, "stable": 86.0},
+            "Industrie": {"abs": 7.4, "delai": 62.0, "oeuvres": 790.0, "form": 1.55, "rse": 58.0, "marque": 62.0, "turn": 8.9, "egal": 73.0, "stable": 88.0},
+            "Services & Conseil": {"abs": 5.2, "delai": 48.0, "oeuvres": 850.0, "form": 1.70, "rse": 60.0, "marque": 68.0, "turn": 13.5, "egal": 78.0, "stable": 89.0},
+            "Commerce & Distribution": {"abs": 7.6, "delai": 45.0, "oeuvres": 650.0, "form": 1.25, "rse": 53.0, "marque": 59.0, "turn": 14.2, "egal": 76.0, "stable": 82.0},
+            "BTP & Construction": {"abs": 7.9, "delai": 56.0, "oeuvres": 710.0, "form": 1.35, "rse": 54.0, "marque": 60.0, "turn": 11.8, "egal": 68.0, "stable": 85.0},
+            "Santé, Hôtellerie & Services aux personnes": {"abs": 8.7, "delai": 58.0, "oeuvres": 590.0, "form": 1.20, "rse": 52.0, "marque": 56.0, "turn": 15.0, "egal": 77.0, "stable": 79.0},
         }.get(
             secteur_prive,
-            {"abs": 6.8, "delai": 54.0, "oeuvres": 740.0, "form": 1.50, "rse": 56.0, "marque": 64.0, "turn": 10.5},
+            {"abs": 6.8, "delai": 54.0, "oeuvres": 740.0, "form": 1.50, "rse": 56.0, "marque": 64.0, "turn": 10.5, "egal": 77.0, "stable": 86.0},
         )
 
         delta_taille_abs_p = {
@@ -207,6 +211,8 @@ def obtenir_referentiel_benchmark(
         moy_rse = round(float(np.clip(base_prive["rse"] + delta_taille_rse_p + delta_anc_rse, 25, 92)), 0)
         moy_marque = round(base_prive["marque"], 0)
         moy_turnover = round(max(3.0, base_prive["turn"] + delta_anc_turnover), 1)
+        moy_egalite = round(base_prive["egal"], 0)
+        moy_emploi_stable = round(base_prive["stable"], 0)
         moy_derap = 0.5
         libelle_ref = f"Entreprise — {secteur_prive} • {taille_prive} • {anciennete}"
 
@@ -214,8 +220,10 @@ def obtenir_referentiel_benchmark(
         ("absenteisme", "Taux d'absentéisme global", "%", moy_abs, round(moy_abs - 0.5, 1), round(moy_abs + 0.8, 1), "lower_better"),
         ("delai_recrut", "Délai moyen de recrutement", "j", moy_delai, round(moy_delai - 8.0, 0), round(moy_delai + 12.0, 0), "lower_better"),
         ("turnover", "Taux de turnover annuel", "%", moy_turnover, round(moy_turnover - 1.0, 1), round(moy_turnover + 2.0, 1), "lower_better"),
-        ("oeuvres_soc", "Avantages / Action sociale / pers.", "€", moy_oeuvres, round(moy_oeuvres + 30.0, 0), round(moy_oeuvres - 90.0, 0), "higher_better"),
-        ("formation_pct", "Effort formation (hors cotis.)", "% MS", moy_form, round(moy_form + 0.05, 2), round(moy_form - 0.25, 2), "higher_better"),
+        ("oeuvres_soc", "Budget œuvres sociales / action sociale / pers.", "€", moy_oeuvres, round(moy_oeuvres + 30.0, 0), round(moy_oeuvres - 90.0, 0), "higher_better"),
+        ("formation_pct", "Effort de formation (hors cotis.)", "% MS", moy_form, round(moy_form + 0.05, 2), round(moy_form - 0.25, 2), "higher_better"),
+        ("egalite_fh", "Égalité professionnelle Femmes / Hommes", "/100", moy_egalite, round(moy_egalite + 4.0, 0), round(moy_egalite - 8.0, 0), "higher_better"),
+        ("emploi_stable", "Part des emplois stables (CDI / Titulaires)", "%", moy_emploi_stable, round(moy_emploi_stable + 3.0, 0), round(moy_emploi_stable - 7.0, 0), "higher_better"),
         ("score_rse", "Indice RSE & Transition", "/100", moy_rse, round(moy_rse + 4.0, 0), round(moy_rse - 8.0, 0), "higher_better"),
         ("marque_emp", "Indice Marque Employeur", "/100", moy_marque, round(moy_marque + 3.0, 0), round(moy_marque - 8.0, 0), "higher_better"),
         ("derapage_012", "Écart Atterrissage vs Budget", "%", moy_derap, moy_derap, round(moy_derap + 1.0, 1), "lower_better"),
@@ -387,7 +395,7 @@ def preparer_dataframe_brut(
         if ("oeuvres_soc_eur" not in out.columns or out["oeuvres_soc_eur"].isna().all()) and {"budget_action_sociale_ke", "etp"}.issubset(out.columns):
             mask = out["etp"] > 0
             out.loc[mask, "oeuvres_soc_eur"] = (out.loc[mask, "budget_action_sociale_ke"] * 1000.0) / out.loc[mask, "etp"]
-            journal.append("Action sociale / avantages (€/pers.) calculée automatiquement depuis le budget et l'effectif.")
+            journal.append("Budget œuvres sociales / action sociale (€/pers.) calculé automatiquement depuis le budget et l'effectif.")
 
         defaults_hist = {
             "etp": 0.0,
