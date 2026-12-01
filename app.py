@@ -8,8 +8,12 @@ from db_supabase import (
     COLONNES_HIST,
     COLONNES_INFRA,
     SECTEURS_ESS,
+    SECTEURS_PRIVE,
     TAILLES_COLLECTIVITE,
     TAILLES_ESS,
+    TAILLES_PRIVE,
+    TRANCHES_ANCIENNETE,
+    TYPES_STRUCTURE,
     ajouter_plan_action,
     charger_donnees_socle,
     enregistrer_historique_canonique,
@@ -168,16 +172,16 @@ def consolider_etat_courant(con: duckdb.DuckDBPyConnection, annee_cible: int, df
 
 def projeter_5_ans(
     etat_courant: dict,
-    gvt_annuel_pct: float,
-    rifseep_annuel_pct: float,
+    socle_sal_pct: float,
+    politique_sal_pct: float,
     taux_remplacement_pct: float,
     cible_oeuvres_soc_eur: float,
     cible_formation_pct: float,
     budget_rse_qvct_ke: float,
+    taux_depart_annuel: float = 0.042,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     an0 = int(etat_courant["annee"])
     annees = [an0 + i for i in range(1, 6)]
-    taux_depart_retraite = 0.042
 
     rows_fil_eau, rows_arbitre = [], []
 
@@ -195,7 +199,7 @@ def projeter_5_ans(
         progress = idx / 5.0
 
         fe_abs = min(13.5, fe_abs + 0.22)
-        fe_ms = fe_ms * (1 + gvt_annuel_pct / 100.0) + (fe_ms * 0.0025)
+        fe_ms = fe_ms * (1 + socle_sal_pct / 100.0) + (fe_ms * 0.0025)
         fe_marque = max(40.0, fe_marque - 1.2)
         fe_rse = min(75.0, fe_rse + 1.0)
 
@@ -216,7 +220,7 @@ def projeter_5_ans(
             }
         )
 
-        departs = ar_etp * taux_depart_retraite
+        departs = ar_etp * taux_depart_annuel
         recrutements = departs * (taux_remplacement_pct / 100.0)
         ratio_etp = (ar_etp - departs + recrutements) / max(ar_etp, 1.0)
         ar_etp = ar_etp * ratio_etp
@@ -238,7 +242,7 @@ def projeter_5_ans(
         pts_abs_evites = fe_abs - ar_abs
         economie_abs_ke = ar_ms_base * (pts_abs_evites * 0.0135)
 
-        taux_evol_unitaire = (gvt_annuel_pct + rifseep_annuel_pct) / 100.0
+        taux_evol_unitaire = (socle_sal_pct + politique_sal_pct) / 100.0
         ar_ms_base = ar_ms_base * ratio_etp * (1.0 + taux_evol_unitaire)
         ms_nette_totale = ar_ms_base + delta_oeuvres_ke + delta_form_ke + budget_rse_qvct_ke - economie_abs_ke
 
@@ -247,7 +251,7 @@ def projeter_5_ans(
             np.clip(
                 etat_courant["score_marque_emp"]
                 + idx
-                * (rifseep_annuel_pct * 1.6 + levier_social * 2.8 + levier_form * 2.0 - surcharge_non_rempl * 2.5),
+                * (politique_sal_pct * 1.6 + levier_social * 2.8 + levier_form * 2.0 - surcharge_non_rempl * 2.5),
                 25.0,
                 95.0,
             )
@@ -278,6 +282,7 @@ def projeter_5_ans(
 def generer_compte_rendu_markdown(
     org_id: str,
     libelle_ref: str,
+    anciennete: str,
     moy_abs_ref: float,
     annee_courante: int,
     etat: dict,
@@ -302,6 +307,14 @@ def generer_compte_rendu_markdown(
         delta_abs_hist = float(df_passe.iloc[-1]["absenteisme_pct"]) - float(df_passe.iloc[0]["absenteisme_pct"])
         tendance_abs += f" Sur la série {int(df_passe.iloc[0]['annee'])}–{annee_courante}, l'évolution cumulée est de **{delta_abs_hist:+.1f} point(s)**."
 
+    nuance_anc = {
+        "Jeune structure (< 5 ans)": "La structure étant récente (< 5 ans), les évolutions d'effectifs, de masse salariale et de structuration RSE/RH reflètent souvent une phase de montée en charge plutôt qu'un déséquilibre installé.",
+        "Structure mature / ancienne (15 ans et +)": "La structure étant ancienne (15 ans et +), le poids de l'ancienneté, de la pyramide des âges et des régimes acquis pèse davantage sur la dynamique salariale, la prévention de l'usure et le renouvellement des compétences.",
+    }.get(
+        anciennete,
+        "La structure se situe dans une phase d'activité établie (5–15 ans), permettant une lecture équilibrée des tendances de masse salariale, d'absentéisme et d'attractivité.",
+    )
+
     point_tension = ""
     if df_filiere_diag is not None and not df_filiere_diag.empty:
         pire = df_filiere_diag.iloc[0]
@@ -316,20 +329,20 @@ def generer_compte_rendu_markdown(
 ## 1. Constats à date ({annee_courante})
 - **Masse salariale / Charges de personnel :** atterrissage estimé à **{etat['chapitre_012_ke']:,.0f} k€** pour **{etat['etp']} ETP**, soit un écart de **{etat['derapage_012_pct']:+.2f} %** face au budget voté ({etat['budget_vote_ke']:,.0f} k€).
 - **Santé sociale & absentéisme :** {tendance_abs}
-- **Attractivité & RSE :** indice marque employeur à **{etat['score_marque_emp']:.0f}/100** (délai de recrutement moyen : **{etat['delai_recrut_j']:.0f} j**), score RSE à **{etat['score_rse']:.0f}/100**, effort de formation à **{etat['formation_pct']:.2f} %** et action sociale/PSC à **{etat['oeuvres_soc_eur']:.0f} €/agent**.{point_tension}
+- **Attractivité & RSE :** indice marque employeur à **{etat['score_marque_emp']:.0f}/100** (délai de recrutement moyen : **{etat['delai_recrut_j']:.0f} j**), score RSE à **{etat['score_rse']:.0f}/100**, effort de formation à **{etat['formation_pct']:.2f} %** et action sociale/PSC/avantages à **{etat['oeuvres_soc_eur']:.0f} €/pers.**{point_tension}
 
-## 2. Diagnostic croisé
-- La confrontation au repère **{libelle_ref}** permet d'objectiver si une tension est atypique ou partagée par les structures de même taille ou du même secteur.
-- Les variations d'absentéisme, de délais de recrutement et de charge en heures supplémentaires doivent être lues conjointement : la surcharge des équipes présentes alimente souvent les arrêts de travail et rallonge les délais de pourvoi.
+## 2. Diagnostic croisé & Nuance d'ancienneté
+- {nuance_anc}
+- Les variations d'absentéisme, de délais de recrutement, de turnover et de charge en heures supplémentaires doivent être lues conjointement : la tension sur les équipes présentes alimente souvent les arrêts et rallonge les recrutements.
 
 ## 3. Simulation à horizon {an_fin}
-- **Hypothèses retenues :** action sociale/PSC cible à **{oeuvres_cible:.0f} €/agent**, effort de formation cible à **{form_cible:.2f} %**, budget prévention/QVCT/RSE à **{budget_rse_ke:.0f} k€/an**.
-- **Équilibre financier net :** écart cumulé sur 5 ans de **{ecart_ms_cum:+,.0f} k€** par rapport au *Fil de l'eau*, intégrant **{cumul_eco:+,.0f} k€** de coûts cachés évités (remplacements et surcoûts liés aux absences).
+- **Hypothèses retenues :** action sociale/PSC/avantages cible à **{oeuvres_cible:.0f} €/pers.**, effort de formation cible à **{form_cible:.2f} %**, budget prévention/QVCT/RSE à **{budget_rse_ke:.0f} k€/an**.
+- **Équilibre financier net :** écart cumulé sur 5 ans de **{ecart_ms_cum:+,.0f} k€** par rapport au *Fil de l'eau*, intégrant **{cumul_eco:+,.0f} k€** de coûts cachés évités.
 - **Résultats projetés ({an_fin}) :** absentéisme à **{cible_fin['absenteisme_pct']} %**, marque employeur à **{cible_fin['score_marque_emp']:.0f}/100** et score RSE à **{cible_fin['score_rse']:.0f}/100**.
 
 ## 4. Pistes d'arbitrage
-1. Cibler prioritairement les filières ou services en alerte sur l'absentéisme et les postes vacants.
-2. Soumettre la trajectoire pluriannuelle à l'instance de gouvernance (DOB, CST, CSE ou CA) en comparant le coût net et les coûts cachés évités au repère **{libelle_ref}**.
+1. Cibler prioritairement les périmètres cumulant fort absentéisme, postes vacants et dépassement budgétaire.
+2. Soumettre la trajectoire pluriannuelle à l'instance de gouvernance en comparant le coût net et les coûts cachés évités au repère **{libelle_ref}**.
 """.replace(",", " ")
 
 
@@ -339,11 +352,11 @@ def afficher_bloc_pedagogique_et_normes():
             """
             | Indicateur | Définition & Formule | Repères & Cadre de lecture | Point de vigilance |
             |---|---|---|---|
-            | **Masse salariale** | Total des rémunérations, régimes indemnitaires et cotisations/charges sociales. Projection : $\\text{MS}_{N+1} = \\text{MS}_N \\times (1 + \\text{GVT} + \\text{RIFSEEP}) \\times \\text{Ratio ETP}$. | **Collectivités :** budget / CFU, débat d'orientation budgétaire (DOB). **ESS :** budget, BDESE, contraintes des financeurs. | Soutenabilité pluriannuelle face aux recettes et à l'autofinancement. |
-            | **Taux d'absentéisme** | $(\\text{Jours d'absence} / \\text{Jours théoriques}) \\times 100$. | **Collectivités :** RSU, panoramas/études sectorielles (ex. Relyens, WTW, CDG, DGCL). **ESS :** BDESE, repères DARES / CNSA / branches. | À croiser avec la durée des arrêts et la charge des équipes en poste. |
-            | **Effort de formation** | $(\\text{Dépenses de formation hors cotisations} / \\text{Masse salariale}) \\times 100$. | **Collectivités :** plan de formation, CST, LDG. **ESS :** plan de développement des compétences / CSE. | Maintien des compétences, de la polyvalence et des parcours professionnels. |
-            | **Action sociale & PSC** | Dépenses d'action sociale (œuvres sociales, CNAS/COS, mobilités, restauration) et participation employeur **PSC** (santé/prévoyance), en `€/agent`. | **Collectivités :** délibérations / accords PSC & action sociale. **ESS :** accords collectifs / CSE / protection sociale. | Levier direct d'attractivité, de pouvoir d'achat net et de fidélisation. |
-            | **Marque employeur & RSE** | Délai moyen de recrutement (jours), turnover, et indicateurs de transition écologique / mobilités / achats responsables. | **Collectivités :** RSU, Budget Vert, égalité F/H. **ESS :** BDESE environnementale, VSME/CSRD, utilité sociale. | Cohérence entre les ambitions affichées et les moyens alloués. |
+            | **Masse salariale** | Rémunérations, régimes/primes et cotisations/charges sociales. Projection : $\\text{MS}_{N+1} = \\text{MS}_N \\times (1 + \\text{Socle} + \\text{Politique sal.}) \\times \\text{Ratio ETP}$. | **Collectivités :** budget/CFU, DOB. **ESS :** budget, BDESE. **Entreprise :** masse salariale, NAO, BDESE. | Soutenabilité face aux recettes/marges et au financement des investissements. |
+            | **Taux d'absentéisme** | $(\\text{Jours d'absence} / \\text{Jours théoriques}) \\times 100$. | **Collectivités :** RSU, études/panoramas sectoriels. **ESS :** BDESE, DARES/CNSA/branches. **Entreprise :** BDESE, DARES/branches. | Croiser avec la durée des arrêts, le turnover et l'ancienneté de la structure. |
+            | **Effort de formation** | $(\\text{Dépenses de formation hors cotisations} / \\text{Masse salariale}) \\times 100$. | **Collectivités :** plan de formation, CST, LDG. **ESS / Entreprise :** plan de développement des compétences, CSE. | Maintien des compétences, de la polyvalence et de l'employabilité. |
+            | **Action sociale / PSC / Avantages** | Action sociale, participation PSC (santé/prévoyance) ou avantages/œuvres sociales par personne (`€/pers.`). | **Collectivités :** délibérations/accords PSC & action sociale. **ESS / Entreprise :** accords, CSE, protection sociale. | Levier direct d'attractivité, de pouvoir d'achat net et de fidélisation. |
+            | **Marque employeur & RSE** | Délai de recrutement (jours), turnover, et indicateurs de transition écologique / égalité / RSE. | **Collectivités :** RSU, Budget Vert. **ESS / Entreprise :** BDESE, VSME/CSRD, index égalité. | Cohérence entre les ambitions affichées et les moyens alloués. |
             """
         )
 
@@ -353,7 +366,7 @@ def csv_modele_historique() -> bytes:
         [
             {
                 "annee": 2022,
-                "statut": "Historique RSU",
+                "statut": "Historique",
                 "etp": 145.0,
                 "chapitre_012_ke": 5820.0,
                 "absenteisme_pct": 8.6,
@@ -366,7 +379,7 @@ def csv_modele_historique() -> bytes:
             },
             {
                 "annee": 2023,
-                "statut": "Historique RSU",
+                "statut": "Historique",
                 "etp": 148.0,
                 "chapitre_012_ke": 6050.0,
                 "absenteisme_pct": 9.1,
@@ -388,8 +401,8 @@ def csv_modele_mensuel() -> bytes:
             {
                 "annee": 2026,
                 "mois": 1,
-                "statut_mois": "Réalisé DSN",
-                "filiere": "Technique & Voirie",
+                "statut_mois": "Réalisé",
+                "filiere": "Périmètre / Service A",
                 "etp": 52.0,
                 "budget_vote_ke": 180.0,
                 "depense_012_ke": 182.5,
@@ -401,8 +414,8 @@ def csv_modele_mensuel() -> bytes:
             {
                 "annee": 2026,
                 "mois": 2,
-                "statut_mois": "Réalisé DSN",
-                "filiere": "Administrative",
+                "statut_mois": "Réalisé",
+                "filiere": "Périmètre / Service B",
                 "etp": 35.0,
                 "budget_vote_ke": 135.0,
                 "depense_012_ke": 134.2,
@@ -447,45 +460,69 @@ with st.sidebar:
 
     st.divider()
     st.markdown("### 📊 Confrontation aux repères")
-    categorie_jur = st.selectbox(
+    type_struct = st.selectbox(
         "Type de structure",
-        options=["Collectivité territoriale", "Structure ESS"],
+        options=TYPES_STRUCTURE,
         index=0,
     )
 
-    if categorie_jur == "Collectivité territoriale":
+    taille_coll_sel = TAILLES_COLLECTIVITE[1]
+    secteur_ess_sel = SECTEURS_ESS[0]
+    taille_ess_sel = TAILLES_ESS[1]
+    secteur_prive_sel = SECTEURS_PRIVE[0]
+    taille_prive_sel = TAILLES_PRIVE[1]
+
+    if type_struct == "Collectivité territoriale":
         taille_coll_sel = st.selectbox(
             "Taille / Strate de la collectivité",
             options=TAILLES_COLLECTIVITE,
             index=1,
         )
-        secteur_ess_sel = SECTEURS_ESS[0]
-        taille_ess_sel = TAILLES_ESS[1]
-    else:
-        taille_coll_sel = TAILLES_COLLECTIVITE[1]
+    elif type_struct == "Structure ESS":
         secteur_ess_sel = st.selectbox(
             "Secteur d'activité ESS",
             options=SECTEURS_ESS,
             index=0,
         )
         if secteur_ess_sel == "Autres (Moyenne ESS)":
-            st.caption("ℹ️ Moyenne globale ESS : à réserver aux structures hors secteurs listés.")
+            st.caption("ℹ️ Moyenne ESS par défaut : à réserver aux structures hors secteurs listés.")
         taille_ess_sel = st.selectbox(
             "Taille de la structure ESS",
             options=TAILLES_ESS,
             index=1,
         )
+    else:
+        secteur_prive_sel = st.selectbox(
+            "Secteur d'activité (Entreprise)",
+            options=SECTEURS_PRIVE,
+            index=0,
+        )
+        if secteur_prive_sel == "Autres (Moyenne Entreprises)":
+            st.caption("ℹ️ Moyenne entreprises par défaut : à réserver aux secteurs non listés.")
+        taille_prive_sel = st.selectbox(
+            "Taille de l'entreprise",
+            options=TAILLES_PRIVE,
+            index=1,
+        )
+
+    anciennete_sel = st.selectbox(
+        "Ancienneté de la structure",
+        options=TRANCHES_ANCIENNETE,
+        index=0,
+    )
 
 df_ref, libelle_ref = obtenir_referentiel_benchmark(
-    categorie_jur,
+    type_struct,
     taille_coll=taille_coll_sel,
     secteur_ess=secteur_ess_sel,
     taille_ess=taille_ess_sel,
+    secteur_prive=secteur_prive_sel,
+    taille_prive=taille_prive_sel,
+    anciennete=anciennete_sel,
 )
 moy_abs_ref = valeur_repere(df_ref, "absenteisme", 9.8)
 moy_delai_ref = valeur_repere(df_ref, "delai_recrut", 84.0)
-moy_rse_ref = valeur_repere(df_ref, "score_rse", 56.0)
-moy_marque_ref = valeur_repere(df_ref, "marque_emp", 62.0)
+moy_turnover_ref = valeur_repere(df_ref, "turnover", 9.5)
 
 df_hist_raw, df_infra_all = charger_donnees_socle(st.session_state["org_active"])
 df_hist = df_hist_raw.drop(columns=["id", "organisation_id"], errors="ignore") if not df_hist_raw.empty else pd.DataFrame()
@@ -515,7 +552,7 @@ if "Importer" in mode_vue:
     col_org1, col_org2 = st.columns([1.5, 1.5])
     with col_org1:
         nouvelle_org = st.text_input(
-            "Identifiant de la structure cible (ex. : `commune_chateaugiron`)",
+            "Identifiant de la structure cible (ex. : `commune_chateaugiron` ou `asso_bretagne`)",
             value=st.session_state["org_active"],
         ).strip().lower().replace(" ", "_")
 
@@ -526,7 +563,7 @@ if "Importer" in mode_vue:
     st.divider()
     tab_hist, tab_mens = st.tabs([
         "📊 1. Historique Annuel brut (RSU / BDESE)",
-        "🗓️ 2. Suivi Mensuel brut (Paie / DSN / Filières)",
+        "🗓️ 2. Suivi Mensuel brut (Paie / DSN / Services)",
     ])
 
     with tab_hist:
@@ -622,6 +659,13 @@ if "Importer" in mode_vue:
 # 5. VUES 1 & 2 : GOUVERNANCE STRATÉGIQUE & PILOTAGE OPÉRATIONNEL
 # ==============================================================================
 else:
+    est_public = type_struct == "Collectivité territoriale"
+    lbl_ms = "Masse Salariale — Chap. 012" if est_public else "Masse Salariale / Charges personnel"
+    lbl_socle = "GVT & mesures nationales (socle %/an)" if est_public else "Socle / Glissement salarial (%/an)"
+    lbl_pol_sal = "Politique salariale / RIFSEEP (%/an)" if est_public else "Politique salariale / NAO (%/an)"
+    lbl_avantages = "Action sociale & PSC cible (+5 ans, €/agent)" if est_public else "Avantages / Œuvres sociales cible (+5 ans, €/pers.)"
+    lbl_perimetre = "Filière" if est_public else "Service / Pôle"
+
     with st.sidebar:
         st.divider()
         st.markdown(f"### 🎛️ Simulateur (+5 ans dès {annee_courante + 1})")
@@ -635,22 +679,22 @@ else:
         )
 
         if preset == "Investissement Social & Attractivité":
-            def_rifseep, def_rempl, def_oeuvres, def_form, def_rse = 1.2, 100, 920, 1.55, 85
+            def_pol, def_rempl, def_oeuvres, def_form, def_rse = 1.2, 100, 920, 1.55, 85
         elif preset == "Rigueur Budgétaire Stricte":
-            def_rifseep, def_rempl, def_oeuvres, def_form, def_rse = 0.0, 86, 550, 0.70, 15
+            def_pol, def_rempl, def_oeuvres, def_form, def_rse = 0.0, 86, 550, 0.70, 15
         else:
-            def_rifseep, def_rempl, def_oeuvres, def_form, def_rse = 0.6, 98, 780, 1.30, 55
+            def_pol, def_rempl, def_oeuvres, def_form, def_rse = 0.6, 98, 780, 1.30, 55
 
-        gvt_pct = st.slider("GVT & mesures nationales (socle %/an)", 0.5, 3.0, 1.35, 0.05)
-        rifseep_pct = st.slider("Politique salariale / RIFSEEP (%/an)", -0.5, 2.5, def_rifseep, 0.1)
-        rempl_pct = st.slider("Remplacement des départs retraite (%)", 75, 110, def_rempl, 1)
-        oeuvres_cible = st.slider("Action sociale & PSC cible (+5 ans, €/agent)", 450, 1200, def_oeuvres, 10)
+        socle_pct = st.slider(lbl_socle, 0.5, 3.0, 1.35, 0.05)
+        pol_sal_pct = st.slider(lbl_pol_sal, -0.5, 2.5, def_pol, 0.1)
+        rempl_pct = st.slider("Remplacement des départs (%)", 75, 110, def_rempl, 1)
+        oeuvres_cible = st.slider(lbl_avantages, 450, 1200, def_oeuvres, 10)
         form_cible = st.slider("Plan de formation cible (% Masse Sal.)", 0.50, 2.20, def_form, 0.05)
         budget_rse_ke = st.slider("Budget annuel Prévention QVCT & RSE (k€/an)", 0, 150, def_rse, 5)
 
     etat_courant = consolider_etat_courant(con, annee_courante, df_hist)
     df_fil_eau, df_arbitre = projeter_5_ans(
-        etat_courant, gvt_pct, rifseep_pct, rempl_pct, oeuvres_cible, form_cible, budget_rse_ke
+        etat_courant, socle_pct, pol_sal_pct, rempl_pct, oeuvres_cible, form_cible, budget_rse_ke
     )
 
     cols_communes = [
@@ -696,10 +740,10 @@ else:
         c1, c2, c3, c4 = st.columns(4)
 
         with c1:
-            badge, _, ecart_d, moy_d = evaluer_feu("derapage_012", etat_courant["derapage_012_pct"], df_ref)
+            badge, _, _, moy_d = evaluer_feu("derapage_012", etat_courant["derapage_012_pct"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
-                    <div class="kpi-title">Atterrissage Masse Salariale ({annee_courante})</div>
+                    <div class="kpi-title">{lbl_ms} ({annee_courante})</div>
                     <div class="kpi-value">{etat_courant['chapitre_012_ke']:,.0f} k€</div>
                     <div class="kpi-sub">Écart vs voté : <b>{etat_courant['derapage_012_pct']:+.2f}%</b> (Repère : {moy_d:+.1f}%) • {etat_courant['etp']} ETP<br>{badge}</div>
                 </div>""".replace(",", " "),
@@ -751,7 +795,7 @@ else:
             fig_ms.add_trace(go.Scatter(x=df_plot_ar["annee"], y=df_plot_ar["chapitre_012_ke"], mode="lines+markers", name="Scénario Arbitré", line=dict(color="#2563eb", width=3.5)))
             fig_ms.add_vline(x=annee_courante, line_dash="dot", line_color="#dc2626")
             fig_ms.update_layout(
-                title=dict(text="Masse Salariale Nette (k€)", y=0.97, x=0.0, xanchor="left"),
+                title=dict(text=f"{lbl_ms} (k€)", y=0.97, x=0.0, xanchor="left"),
                 xaxis_title=f"Exercice (ligne rouge = {annee_courante})",
                 yaxis_title="k€",
                 height=420,
@@ -793,7 +837,7 @@ else:
         with b3:
             st.info(
                 f"**Synthèse d'arbitrage ({an_fin}) — Repère : {libelle_ref}**\n\n"
-                f"Action sociale/PSC cible : **{oeuvres_cible} €/agent** • Formation cible : **{form_cible} %**. "
+                f"Cible avantages/action sociale : **{oeuvres_cible} €/pers.** • Formation cible : **{form_cible} %**. "
                 f"Coûts cachés évités cumulés : **{cumul_eco:,.0f} k€** • Absentéisme projeté en {an_fin} : **{cible_fin['absenteisme_pct']} %**.".replace(",", " ")
             )
 
@@ -801,6 +845,7 @@ else:
         cr_md = generer_compte_rendu_markdown(
             st.session_state["org_active"],
             libelle_ref,
+            anciennete_sel,
             moy_abs_ref,
             annee_courante,
             etat_courant,
@@ -822,15 +867,15 @@ else:
 
     else:
         st.title(f"⚙️ Atelier de Pilotage Opérationnel — {annee_courante}")
-        st.caption(f"Repère actif : **{libelle_ref}** (Absentéisme de référence : **{moy_abs_ref:.1f} %**)")
+        st.caption(f"Repère actif : **{libelle_ref}** (Absentéisme de référence : **{moy_abs_ref:.1f} %** • Turnover repère : **{moy_turnover_ref:.1f} %**)")
         afficher_bloc_pedagogique_et_normes()
 
         if df_infra_courante.empty:
             st.warning("Aucune donnée mensuelle chargée pour cette structure. Utilisez la vue **📥 Importer mes fichiers** dans le menu de gauche.")
         else:
-            liste_filieres = ["Toutes les filières"] + sorted(df_infra_courante["filiere"].dropna().unique().tolist())
-            filiere_sel = st.selectbox("Filtrer le périmètre opérationnel :", liste_filieres)
-            clause_where = "" if filiere_sel == "Toutes les filières" else f"WHERE filiere = '{filiere_sel.replace(chr(39), chr(39)*2)}'"
+            liste_filieres = [f"Tous les périmètres ({lbl_perimetre.lower()}s)"] + sorted(df_infra_courante["filiere"].dropna().unique().tolist())
+            filiere_sel = st.selectbox(f"Filtrer le périmètre ({lbl_perimetre.lower()}) :", liste_filieres)
+            clause_where = "" if filiere_sel.startswith("Tous les périmètres") else f"WHERE filiere = '{filiere_sel.replace(chr(39), chr(39)*2)}'"
 
             kpis_op = con.execute(
                 f"""
@@ -864,7 +909,7 @@ else:
                 fig_exec = go.Figure()
                 fig_exec.add_trace(go.Scatter(x=df_mensuel["mois"], y=df_mensuel["budget_m"].cumsum(), mode="lines", name="Budget voté cumulé", line=dict(color="#94a3b8", dash="dash")))
                 fig_exec.add_trace(go.Scatter(x=df_mensuel["mois"], y=df_mensuel["depense_m"].cumsum(), mode="lines+markers", name="Dépenses cumulées", line=dict(color="#0f766e", width=3)))
-                fig_exec.update_layout(title="Exécution cumulée du Chapitre 012 (k€)", xaxis_title="Mois", height=350, margin=dict(l=20, r=20, t=50, b=20))
+                fig_exec.update_layout(title=f"Exécution cumulée — {lbl_ms} (k€)", xaxis_title="Mois", height=350, margin=dict(l=20, r=20, t=50, b=20))
                 st.plotly_chart(fig_exec, use_container_width=True)
 
             with col_op2:
@@ -891,16 +936,16 @@ else:
                 )
 
         st.subheader("📋 Registre des Plans d'Action Correctifs (Supabase)")
-        liste_f_act = ["Technique & Voirie", "Animation, Enfance & Scolaire", "Administrative", "Médico-sociale (CCAS)", "Police Municipale", "Transverse / Direction"]
+        liste_f_act = ["Technique / Opérations", "Accueil / Animation / Services", "Administration / Support", "Soins / Médico-social", "Sécurité / Prévention", "Transverse / Direction"]
         col_tab, col_form = st.columns([1.8, 1.2])
         with col_form:
             with st.form("ajout_action_form", clear_on_submit=True):
                 st.markdown("**➕ Nouvelle action opérationnelle**")
-                f_cible = st.selectbox("Filière concernée", liste_f_act)
+                f_cible = st.selectbox(f"{lbl_perimetre} concerné(e)", liste_f_act)
                 ind_cible = st.selectbox("Indicateur ciblé", ["Absentéisme / AT", "Attractivité recrutement", "Dépassement Heures Sup", "Formation obligatoire", "Mobilité RSE"])
                 libelle_act = st.text_input("Description de l'action")
-                resp_act = st.text_input("Pilote", value="DRH / Chef de service")
-                statut_act = st.selectbox("Statut", ["En cours", "À arbitrer DOB", "Validé CST"])
+                resp_act = st.text_input("Pilote", value="DRH / Direction")
+                statut_act = st.selectbox("Statut", ["En cours", "À arbitrer", "Validé"])
                 if st.form_submit_button("Enregistrer sur Supabase") and libelle_act.strip():
                     ajouter_plan_action(f_cible, ind_cible, libelle_act.strip(), resp_act, statut_act, st.session_state["org_active"])
                     st.cache_data.clear()
