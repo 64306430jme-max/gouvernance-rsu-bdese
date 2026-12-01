@@ -33,7 +33,128 @@ COLONNES_INFRA = [
     "heures_sup",
 ]
 
-# Synonymes fréquents dans les fichiers bruts SIRH, paie, RSU, BDESE ou budgets
+TAILLES_COLLECTIVITE = [
+    "Petite collectivité (< 50 agents)",
+    "Collectivité intermédiaire (50 à 349 agents)",
+    "Grande collectivité / EPCI (350 agents et +)",
+]
+
+SECTEURS_ESS = [
+    "Médico-social & Handicap (ESMS)",
+    "Animation, Sport & Socio-culturel",
+    "Insertion, Mutuelles & Coopératives",
+]
+
+TAILLES_ESS = [
+    "Petite structure ESS (< 50 salariés)",
+    "Structure ESS intermédiaire (50 à 249 salariés)",
+    "Grande structure ESS (250 salariés et +)",
+]
+
+
+def obtenir_referentiel_benchmark(
+    categorie_juridique: str,
+    taille_coll: str = "Collectivité intermédiaire (50 à 349 agents)",
+    secteur_ess: str = "Médico-social & Handicap (ESMS)",
+    taille_ess: str = "Structure ESS intermédiaire (50 à 249 salariés)",
+) -> tuple[pd.DataFrame, str]:
+    """
+    Construit le référentiel de comparaison (moyennes et seuils vert/orange/rouge)
+    selon la taille de collectivité ou le couple (secteur ESS + taille ESS).
+    """
+    if categorie_juridique == "Collectivité territoriale":
+        ajust_taille_abs = {
+            "Petite collectivité (< 50 agents)": -0.7,
+            "Collectivité intermédiaire (50 à 349 agents)": 0.0,
+            "Grande collectivité / EPCI (350 agents et +)": +0.6,
+        }.get(taille_coll, 0.0)
+
+        ajust_taille_delai = {
+            "Petite collectivité (< 50 agents)": -8.0,
+            "Collectivité intermédiaire (50 à 349 agents)": 0.0,
+            "Grande collectivité / EPCI (350 agents et +)": +10.0,
+        }.get(taille_coll, 0.0)
+
+        ajust_taille_rse = {
+            "Petite collectivité (< 50 agents)": -5.0,
+            "Collectivité intermédiaire (50 à 349 agents)": 0.0,
+            "Grande collectivité / EPCI (350 agents et +)": +7.0,
+        }.get(taille_coll, 0.0)
+
+        moy_abs = round(9.8 + ajust_taille_abs, 1)
+        moy_delai = round(84.0 + ajust_taille_delai, 0)
+        moy_oeuvres = 690.0
+        moy_form = 1.25
+        moy_rse = round(56.0 + ajust_taille_rse, 0)
+        moy_marque = 62.0
+        moy_derap = 0.5
+        libelle_ref = f"Collectivité — {taille_coll}"
+
+    else:
+        base_secteur = {
+            "Médico-social & Handicap (ESMS)": {
+                "abs": 11.4,
+                "delai": 92.0,
+                "oeuvres": 620.0,
+                "form": 1.35,
+                "rse": 54.0,
+                "marque": 55.0,
+            },
+            "Animation, Sport & Socio-culturel": {
+                "abs": 8.4,
+                "delai": 68.0,
+                "oeuvres": 540.0,
+                "form": 1.15,
+                "rse": 58.0,
+                "marque": 60.0,
+            },
+            "Insertion, Mutuelles & Coopératives": {
+                "abs": 7.6,
+                "delai": 62.0,
+                "oeuvres": 760.0,
+                "form": 1.45,
+                "rse": 64.0,
+                "marque": 66.0,
+            },
+        }.get(
+            secteur_ess,
+            {"abs": 9.0, "delai": 75.0, "oeuvres": 640.0, "form": 1.30, "rse": 58.0, "marque": 60.0},
+        )
+
+        delta_taille_abs = {
+            "Petite structure ESS (< 50 salariés)": -0.6,
+            "Structure ESS intermédiaire (50 à 249 salariés)": 0.0,
+            "Grande structure ESS (250 salariés et +)": +0.7,
+        }.get(taille_ess, 0.0)
+
+        delta_taille_rse = {
+            "Petite structure ESS (< 50 salariés)": -4.0,
+            "Structure ESS intermédiaire (50 à 249 salariés)": 0.0,
+            "Grande structure ESS (250 salariés et +)": +6.0,
+        }.get(taille_ess, 0.0)
+
+        moy_abs = round(base_secteur["abs"] + delta_taille_abs, 1)
+        moy_delai = round(base_secteur["delai"], 0)
+        moy_oeuvres = round(base_secteur["oeuvres"], 0)
+        moy_form = round(base_secteur["form"], 2)
+        moy_rse = round(base_secteur["rse"] + delta_taille_rse, 0)
+        moy_marque = round(base_secteur["marque"], 0)
+        moy_derap = 0.6
+        libelle_ref = f"ESS — {secteur_ess} • {taille_ess}"
+
+    rows = [
+        ("absenteisme", "Taux d'absentéisme global", "%", moy_abs, round(moy_abs - 0.5, 1), round(moy_abs + 0.8, 1), "lower_better"),
+        ("delai_recrut", "Délai moyen de recrutement", "j", moy_delai, round(moy_delai - 8.0, 0), round(moy_delai + 12.0, 0), "lower_better"),
+        ("oeuvres_soc", "Action sociale & PSC / agent", "€", moy_oeuvres, round(moy_oeuvres + 30.0, 0), round(moy_oeuvres - 90.0, 0), "higher_better"),
+        ("formation_pct", "Effort formation (hors cotis.)", "% MS", moy_form, round(moy_form + 0.05, 2), round(moy_form - 0.25, 2), "higher_better"),
+        ("score_rse", "Indice RSE & Transition", "/100", moy_rse, round(moy_rse + 4.0, 0), round(moy_rse - 8.0, 0), "higher_better"),
+        ("marque_emp", "Indice Marque Employeur", "/100", moy_marque, round(moy_marque + 3.0, 0), round(moy_marque - 8.0, 0), "higher_better"),
+        ("derapage_012", "Écart Atterrissage vs Budget", "%", moy_derap, moy_derap, round(moy_derap + 1.0, 1), "lower_better"),
+    ]
+    df_ref = pd.DataFrame(rows, columns=["code", "libelle", "unite", "moyenne_strate", "seuil_vert", "seuil_orange", "sens"])
+    return df_ref, libelle_ref
+
+
 SYNONYMES_HIST = {
     "annee": ["annee", "année", "exercice", "an", "year"],
     "statut": ["statut", "type_donnee", "nature", "source"],
@@ -48,58 +169,15 @@ SYNONYMES_HIST = {
         "depenses_personnel",
         "remunerations_charges",
     ],
-    "absenteisme_pct": [
-        "absenteisme_pct",
-        "taux_absenteisme",
-        "absenteisme",
-        "taux_abs",
-        "abs_pct",
-    ],
-    "oeuvres_soc_eur": [
-        "oeuvres_soc_eur",
-        "action_sociale_eur",
-        "oeuvres_sociales_eur",
-        "psc_eur",
-        "action_sociale_par_agent",
-    ],
-    "formation_pct": [
-        "formation_pct",
-        "effort_formation_pct",
-        "taux_formation",
-        "part_formation_ms",
-        "effort_formation",
-    ],
-    "delai_recrut_j": [
-        "delai_recrut_j",
-        "delai_recrutement",
-        "delai_moyen_recrutement",
-        "duree_vacance_jours",
-        "delai_jours",
-    ],
-    "turnover_pct": [
-        "turnover_pct",
-        "taux_turnover",
-        "turnover",
-        "rotation_pct",
-        "taux_rotation",
-    ],
-    "score_rse": [
-        "score_rse",
-        "indice_rse",
-        "rse_score",
-        "transition_ecologique",
-        "score_transition",
-    ],
-    "score_marque_emp": [
-        "score_marque_emp",
-        "indice_marque_employeur",
-        "marque_employeur",
-        "score_attractivite",
-        "attractivite",
-    ],
+    "absenteisme_pct": ["absenteisme_pct", "taux_absenteisme", "absenteisme", "taux_abs", "abs_pct"],
+    "oeuvres_soc_eur": ["oeuvres_soc_eur", "action_sociale_eur", "oeuvres_sociales_eur", "psc_eur", "action_sociale_par_agent"],
+    "formation_pct": ["formation_pct", "effort_formation_pct", "taux_formation", "part_formation_ms", "effort_formation"],
+    "delai_recrut_j": ["delai_recrut_j", "delai_recrutement", "delai_moyen_recrutement", "duree_vacance_jours", "delai_jours"],
+    "turnover_pct": ["turnover_pct", "taux_turnover", "turnover", "rotation_pct", "taux_rotation"],
+    "score_rse": ["score_rse", "indice_rse", "rse_score", "transition_ecologique", "score_transition"],
+    "score_marque_emp": ["score_marque_emp", "indice_marque_employeur", "marque_employeur", "score_attractivite", "attractivite"],
 }
 
-# Colonnes brutes supplémentaires pouvant servir à calculer un ratio
 COLONNES_AUX_HIST = {
     "budget_formation_ke": ["budget_formation_ke", "budget_formation", "depenses_formation_ke", "depenses_formation"],
     "budget_action_sociale_ke": ["budget_action_sociale_ke", "budget_action_sociale", "oeuvres_sociales_ke", "action_sociale_ke"],
@@ -145,7 +223,6 @@ def convertir_serie_numerique(serie: pd.Series) -> pd.Series:
         if not s or s.lower() in ("na", "n/a", "nan", "none", "-", "nc", "nd"):
             return np.nan
         s = s.replace("\u00a0", " ").replace(" ", "").replace("€", "").replace("%", "")
-        # Si virgule décimale (ex. "10,25" ou "1.250,50")
         if "," in s and "." in s:
             if s.rfind(",") > s.rfind("."):
                 s = s.replace(".", "").replace(",", ".")
@@ -162,7 +239,6 @@ def convertir_serie_numerique(serie: pd.Series) -> pd.Series:
 
 
 def suggerer_mapping(df_brut: pd.DataFrame, mode: str = "historique") -> dict[str, str | None]:
-    """Propose automatiquement une correspondance entre les colonnes cibles et celles du fichier brut."""
     syn_map = SYNONYMES_HIST if mode == "historique" else SYNONYMES_INFRA
     aux_map = COLONNES_AUX_HIST if mode == "historique" else COLONNES_AUX_INFRA
     all_targets = {**syn_map, **aux_map}
@@ -172,12 +248,10 @@ def suggerer_mapping(df_brut: pd.DataFrame, mode: str = "historique") -> dict[st
 
     for cible, candidats in all_targets.items():
         choisie = None
-        # 1. Correspondance exacte normalisée
         for col_orig, col_n in cols_norm.items():
             if col_n == cible or col_n in candidats:
                 choisie = col_orig
                 break
-        # 2. Correspondance partielle si pas trouvée
         if choisie is None:
             for col_orig, col_n in cols_norm.items():
                 if any(cand and (cand in col_n or col_n in cand) for cand in candidats if len(cand) >= 4):
@@ -188,12 +262,12 @@ def suggerer_mapping(df_brut: pd.DataFrame, mode: str = "historique") -> dict[st
     return mapping
 
 
-def preparer_dataframe_brut(df_brut: pd.DataFrame, mapping: dict[str, str | None], mode: str = "historique") -> tuple[pd.DataFrame, list[str]]:
-    """Transforme un fichier brut en DataFrame canonique et retourne le journal des conversions appliquées."""
+def preparer_dataframe_brut(
+    df_brut: pd.DataFrame, mapping: dict[str, str | None], mode: str = "historique"
+) -> tuple[pd.DataFrame, list[str]]:
     journal: list[str] = []
     out = pd.DataFrame()
 
-    # Copie des colonnes mappées
     for cible, col_orig in mapping.items():
         if col_orig and col_orig in df_brut.columns:
             out[cible] = df_brut[col_orig]
@@ -203,7 +277,6 @@ def preparer_dataframe_brut(df_brut: pd.DataFrame, mapping: dict[str, str | None
             out["annee"] = 2025
             journal.append("Colonne 'annee' absente : valeur par défaut 2025 appliquée.")
         out["annee"] = convertir_serie_numerique(out["annee"])
-        # Filtrer les lignes d'année invalide ou de total/moyenne
         out = out[out["annee"].between(1990, 2100)].copy()
         out["annee"] = out["annee"].astype(int)
 
@@ -213,38 +286,48 @@ def preparer_dataframe_brut(df_brut: pd.DataFrame, mapping: dict[str, str | None
             out["statut"] = out["statut"].fillna("Import brut RSU/BDESE").astype(str).str.strip()
             out.loc[out["statut"] == "", "statut"] = "Import brut RSU/BDESE"
 
-        for col in ["etp", "chapitre_012_ke", "absenteisme_pct", "oeuvres_soc_eur", "formation_pct", "delai_recrut_j", "turnover_pct", "score_rse", "score_marque_emp", "budget_formation_ke", "budget_action_sociale_ke", "jours_absence", "jours_theoriques"]:
+        for col in [
+            "etp",
+            "chapitre_012_ke",
+            "absenteisme_pct",
+            "oeuvres_soc_eur",
+            "formation_pct",
+            "delai_recrut_j",
+            "turnover_pct",
+            "score_rse",
+            "score_marque_emp",
+            "budget_formation_ke",
+            "budget_action_sociale_ke",
+            "jours_absence",
+            "jours_theoriques",
+        ]:
             if col in out.columns:
                 out[col] = convertir_serie_numerique(out[col])
 
-        # Détection d'une masse salariale exprimée en euros pleins plutôt qu'en k€
         if "chapitre_012_ke" in out.columns and out["chapitre_012_ke"].dropna().median() > 100000:
             out["chapitre_012_ke"] = out["chapitre_012_ke"] / 1000.0
-            journal.append("Masse salariale détectée en euros pleins : conversion automatique en k€ (division par 1 000).")
+            journal.append("Masse salariale détectée en euros pleins : conversion automatique en k€.")
 
         if "budget_formation_ke" in out.columns and out["budget_formation_ke"].dropna().median() > 100000:
             out["budget_formation_ke"] = out["budget_formation_ke"] / 1000.0
-            journal.append("Budget formation détecté en euros pleins : conversion en k€.")
 
         if "budget_action_sociale_ke" in out.columns and out["budget_action_sociale_ke"].dropna().median() > 100000:
             out["budget_action_sociale_ke"] = out["budget_action_sociale_ke"] / 1000.0
-            journal.append("Budget action sociale détecté en euros pleins : conversion en k€.")
 
-        # Calculs dérivés si les ratios ne sont pas directement fournis
         if ("absenteisme_pct" not in out.columns or out["absenteisme_pct"].isna().all()) and {"jours_absence", "jours_theoriques"}.issubset(out.columns):
             mask = out["jours_theoriques"] > 0
             out.loc[mask, "absenteisme_pct"] = (out.loc[mask, "jours_absence"] / out.loc[mask, "jours_theoriques"]) * 100.0
-            journal.append("Taux d'absentéisme calculé automatiquement à partir des jours d'absence et jours théoriques.")
+            journal.append("Taux d'absentéisme calculé automatiquement depuis les jours d'absence et jours théoriques.")
 
         if ("formation_pct" not in out.columns or out["formation_pct"].isna().all()) and {"budget_formation_ke", "chapitre_012_ke"}.issubset(out.columns):
             mask = out["chapitre_012_ke"] > 0
             out.loc[mask, "formation_pct"] = (out.loc[mask, "budget_formation_ke"] / out.loc[mask, "chapitre_012_ke"]) * 100.0
-            journal.append("Effort de formation (% MS) calculé automatiquement depuis le budget formation et la masse salariale.")
+            journal.append("Effort de formation (% MS) calculé automatiquement depuis le budget formation.")
 
         if ("oeuvres_soc_eur" not in out.columns or out["oeuvres_soc_eur"].isna().all()) and {"budget_action_sociale_ke", "etp"}.issubset(out.columns):
             mask = out["etp"] > 0
             out.loc[mask, "oeuvres_soc_eur"] = (out.loc[mask, "budget_action_sociale_ke"] * 1000.0) / out.loc[mask, "etp"]
-            journal.append("Action sociale par agent (€/agent) calculée automatiquement depuis le budget action sociale et l'ETP.")
+            journal.append("Action sociale (€/agent) calculée automatiquement depuis le budget action sociale et l'ETP.")
 
         defaults_hist = {
             "etp": 0.0,
@@ -258,10 +341,7 @@ def preparer_dataframe_brut(df_brut: pd.DataFrame, mapping: dict[str, str | None
             "score_marque_emp": 50.0,
         }
         for col, val in defaults_hist.items():
-            if col not in out.columns:
-                out[col] = val
-            else:
-                out[col] = out[col].fillna(val)
+            out[col] = out[col].fillna(val) if col in out.columns else val
 
         return out[COLONNES_HIST].sort_values("annee").reset_index(drop=True), journal
 
@@ -281,7 +361,6 @@ def preparer_dataframe_brut(df_brut: pd.DataFrame, mapping: dict[str, str | None
             journal.append("Colonne 'filiere/service' absente : regroupement 'Périmètre global' appliqué.")
         else:
             out["filiere"] = out["filiere"].fillna("").astype(str).str.strip()
-            # Exclure les lignes récapitulatives de type 'Total'
             out = out[~out["filiere"].str.lower().isin(["", "total", "total general", "total général", "ensemble"])].copy()
 
         out = out[out["annee"].between(1990, 2100) & out["mois"].between(1, 12)].copy()
@@ -380,12 +459,11 @@ def lister_organisations() -> list[str]:
 
 
 @st.cache_data(ttl=60)
-def charger_donnees_socle(org_id: str = "demo_val_d_ille") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def charger_donnees_socle(org_id: str = "demo_val_d_ille") -> tuple[pd.DataFrame, pd.DataFrame]:
     sb = get_supabase()
     if org_id == "demo_val_d_ille":
         seed_infra_2026_if_empty(sb, org_id)
 
-    df_ref = pd.DataFrame(sb.table("gouv_ref_strate").select("*").execute().data)
     df_hist = pd.DataFrame(
         sb.table("gouv_rsu_historique").select("*").eq("organisation_id", org_id).order("annee").execute().data
     )
@@ -393,14 +471,14 @@ def charger_donnees_socle(org_id: str = "demo_val_d_ille") -> tuple[pd.DataFrame
         sb.table("gouv_infra_mensuel").select("*").eq("organisation_id", org_id).execute().data
     )
 
-    text_cols = {"code", "libelle", "unite", "sens", "organisation_id", "statut", "statut_mois", "filiere"}
-    for df in (df_ref, df_hist, df_infra):
+    text_cols = {"organisation_id", "statut", "statut_mois", "filiere"}
+    for df in (df_hist, df_infra):
         if not df.empty:
             for col in df.columns:
                 if col not in text_cols:
                     df[col] = pd.to_numeric(df[col], errors="coerce")
 
-    return df_ref, df_hist, df_infra
+    return df_hist, df_infra
 
 
 def lire_fichier_upload(uploaded_file) -> pd.DataFrame:
