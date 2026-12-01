@@ -1,5 +1,7 @@
+import io
 import re
 import unicodedata
+from docx import Document
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -549,15 +551,70 @@ def charger_donnees_socle(org_id: str = "demo_val_d_ille") -> tuple[pd.DataFrame
     return df_hist, df_infra
 
 
-def lire_fichier_upload(uploaded_file) -> pd.DataFrame:
+def lister_onglets_excel(uploaded_file) -> list[str]:
     name = uploaded_file.name.lower()
     if name.endswith(".xlsx") or name.endswith(".xls"):
-        df = pd.read_excel(uploaded_file)
+        excel_file = pd.ExcelFile(io.BytesIO(uploaded_file.getvalue()))
+        return list(excel_file.sheet_names)
+    return []
+
+
+def _extraire_df_depuis_docx(raw_bytes: bytes) -> pd.DataFrame:
+    doc = Document(io.BytesIO(raw_bytes))
+
+    for table in doc.tables:
+        lignes_nettoyees = []
+        for row in table.rows:
+            vals = [cell.text.strip().replace("\n", " ") for cell in row.cells]
+            if any(vals):
+                lignes_nettoyees.append(vals)
+
+        if len(lignes_nettoyees) >= 2:
+            headers = lignes_nettoyees[0]
+            headers_uniques = []
+            compteur = {}
+            for idx_h, h in enumerate(headers):
+                nom_base = h if h else f"colonne_{idx_h + 1}"
+                nb = compteur.get(nom_base, 0) + 1
+                compteur[nom_base] = nb
+                headers_uniques.append(nom_base if nb == 1 else f"{nom_base}_{nb}")
+
+            data_rows = []
+            for r in lignes_nettoyees[1:]:
+                if len(r) < len(headers_uniques):
+                    r = r + [""] * (len(headers_uniques) - len(r))
+                elif len(r) > len(headers_uniques):
+                    r = r[: len(headers_uniques)]
+                data_rows.append(r)
+
+            df_tab = pd.DataFrame(data_rows, columns=headers_uniques)
+            df_tab.columns = [str(c).strip() for c in df_tab.columns]
+            if not df_tab.empty:
+                return df_tab
+
+    paras = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+    if paras:
+        return pd.DataFrame({"extrait_word": paras})
+
+    return pd.DataFrame({"extrait_word": ["Document Word vide ou sans texte lisible"]})
+
+
+def lire_fichier_upload(uploaded_file, sheet_name: str | None = None) -> pd.DataFrame:
+    name = uploaded_file.name.lower()
+    raw_bytes = uploaded_file.getvalue()
+
+    if name.endswith(".docx"):
+        return _extraire_df_depuis_docx(raw_bytes)
+    elif name.endswith(".xlsx") or name.endswith(".xls"):
+        excel_file = pd.ExcelFile(io.BytesIO(raw_bytes))
+        cible_onglet = sheet_name if (sheet_name in excel_file.sheet_names) else excel_file.sheet_names[0]
+        df = pd.read_excel(excel_file, sheet_name=cible_onglet)
     else:
-        raw = uploaded_file.getvalue().decode("utf-8-sig", errors="replace")
-        premiere_ligne = raw.splitlines()[0] if raw.splitlines() else ";"
+        raw_txt = raw_bytes.decode("utf-8-sig", errors="replace")
+        premiere_ligne = raw_txt.splitlines()[0] if raw_txt.splitlines() else ";"
         sep = ";" if premiere_ligne.count(";") >= premiere_ligne.count(",") else ","
-        df = pd.read_csv(uploaded_file, sep=sep)
+        df = pd.read_csv(io.BytesIO(raw_bytes), sep=sep)
+
     df.columns = [str(c).strip() for c in df.columns]
     return df
 
