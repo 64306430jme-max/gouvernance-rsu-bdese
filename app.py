@@ -20,6 +20,7 @@ from db_supabase import (
     enregistrer_historique_canonique,
     enregistrer_mensuel_canonique,
     lire_fichier_upload,
+    lister_onglets_excel,
     lister_organisations,
     lister_plans_action,
     obtenir_referentiel_benchmark,
@@ -633,13 +634,13 @@ lbl_emploi_stable = "Part titulaires / CDI (%)" if est_public else "Part CDI (%)
 
 
 # ==============================================================================
-# 4. VUE 3 : IMPORT DE FICHIERS BRUTS
+# 4. VUE 3 : IMPORT DE FICHIERS BRUTS (CSV, EXCEL AVEC ONGLET, WORD .DOCX)
 # ==============================================================================
 if "Importer" in mode_vue:
     st.title("📥 Import de Fichiers Bruts (Historique RSU/BDESE & Suivi Mensuel)")
     st.markdown(
-        "Déposez directement vos exports **CSV** ou **Excel (`.xlsx`)** : le moteur reconnaît automatiquement les colonnes, "
-        "convertit les montants en euros si besoin et calcule certains ratios dérivés."
+        "Déposez vos exports **CSV**, **Excel (`.xlsx` / `.xls` avec choix d'onglet)** ou **Word (`.docx`)** : "
+        "le moteur reconnaît les colonnes, convertit les montants en euros si besoin et calcule certains ratios dérivés."
     )
 
     col_org1, col_org2 = st.columns([1.5, 1.5])
@@ -660,11 +661,22 @@ if "Importer" in mode_vue:
 
     with tab_hist:
         st.download_button("⬇️ Télécharger un exemple CSV — Historique Annuel", data=csv_modele_historique(), file_name="exemple_historique_rsu_bdese.csv", mime="text/csv")
-        up_hist = st.file_uploader("Déposer un fichier Historique Annuel brut (.csv, .xlsx, .xls)", type=["csv", "xlsx", "xls"], key="up_hist")
+        up_hist = st.file_uploader(
+            "Déposer un fichier Historique Annuel brut (.csv, .xlsx, .xls, .docx)",
+            type=["csv", "xlsx", "xls", "docx"],
+            key="up_hist",
+        )
 
         if up_hist is not None and nouvelle_org:
             try:
-                df_brut_h = lire_fichier_upload(up_hist)
+                onglets_h = lister_onglets_excel(up_hist)
+                onglet_choisi_h = None
+                if len(onglets_h) > 1:
+                    onglet_choisi_h = st.selectbox("Onglet Excel à importer (Historique)", options=onglets_h, key="sel_onglet_h")
+                elif len(onglets_h) == 1:
+                    onglet_choisi_h = onglets_h[0]
+
+                df_brut_h = lire_fichier_upload(up_hist, sheet_name=onglet_choisi_h)
                 st.dataframe(df_brut_h.head(8), use_container_width=True, hide_index=True)
 
                 sugg_h = suggerer_mapping(df_brut_h, mode="historique")
@@ -695,11 +707,22 @@ if "Importer" in mode_vue:
 
     with tab_mens:
         st.download_button("⬇️ Télécharger un exemple CSV — Suivi Mensuel", data=csv_modele_mensuel(), file_name="exemple_suivi_mensuel.csv", mime="text/csv")
-        up_mens = st.file_uploader("Déposer un fichier Suivi Mensuel brut (.csv, .xlsx, .xls)", type=["csv", "xlsx", "xls"], key="up_mens")
+        up_mens = st.file_uploader(
+            "Déposer un fichier Suivi Mensuel brut (.csv, .xlsx, .xls, .docx)",
+            type=["csv", "xlsx", "xls", "docx"],
+            key="up_mens",
+        )
 
         if up_mens is not None and nouvelle_org:
             try:
-                df_brut_m = lire_fichier_upload(up_mens)
+                onglets_m = lister_onglets_excel(up_mens)
+                onglet_choisi_m = None
+                if len(onglets_m) > 1:
+                    onglet_choisi_m = st.selectbox("Onglet Excel à importer (Suivi Mensuel)", options=onglets_m, key="sel_onglet_m")
+                elif len(onglets_m) == 1:
+                    onglet_choisi_m = onglets_m[0]
+
+                df_brut_m = lire_fichier_upload(up_mens, sheet_name=onglet_choisi_m)
                 st.dataframe(df_brut_m.head(8), use_container_width=True, hide_index=True)
 
                 sugg_m = suggerer_mapping(df_brut_m, mode="mensuel")
@@ -1041,7 +1064,7 @@ elif "Arrêt sur image" in mode_vue:
 
         st.markdown(f"- **Cadre et soutenabilité budgétaire ({annee_arret}) :** dans le cadre « {cadre_audit} » (repère : {libelle_ref} • {anciennete_sel}), sur {nb_mois_couverts} mois consolidés, la masse salariale s'élève à **{fmt_fr(depense_12m)} k€** pour **{fmt_fr(budget_12m)} k€** votés (écart : **{ecart_bud_pct:+.2f} %**, soit **{fmt_fr(ecart_bud_ke, 1)} k€**), pour **{etp_ar:.1f} ETP** en fin de période.{texte_n1_arret}")
         st.markdown(f"- **Santé au travail, sécurité et stabilité de l'emploi ({annee_arret}) :** absentéisme moyen pondéré de **{abs_12m:.2f} %** (écart : **{ecart_abs_rep:+.2f} pt** vs repère {moy_abs_ref:.1f} %), **{int(nb_at_annuel)} accident(s) du travail / de service**, **{lbl_emploi_stable.lower()} à {part_emploi_stable:.0f} %** (repère : {moy_emploi_stable_ref:.0f} %), **{fmt_fr(hsup_12m)} h supplémentaires** cumulées. {texte_pire_arret}")
-        st.markdown(f"- **Égalité F/H, œuvres sociales et formation ({annee_arret}) :** égalité Femmes / Hommes à **{score_egalite_fh:.0f}/100** (repère : {moy_egalite_ref:.0f}/100), budget œuvres sociales / action sociale estimé à **{fmt_fr(budget_oeuvres_global_ke, 1)} k€** (**{oeuv_eur_annuel:.0f} €/pers.** vs repère {moy_oeuvres_ref:.0f} €), effort de formation à **{form_socle:.2f} % MS** (repère : {moy_form_ref:.2f} %). ")
+        st.markdown(f"- **Égalité F/H, œuvres sociales et formation ({annee_arret}) :** égalité Femmes / Hommes à **{score_egalite_fh:.0f}/100** (repère : {moy_egalite_ref:.0f}/100), budget œuvres sociales / action sociale estimé à **{fmt_fr(budget_oeuvres_global_ke, 1)} k€** (**{oeuv_eur_annuel:.0f} €/pers.** vs repère {moy_oeuvres_ref:.0f} €), effort de formation à **{form_socle:.2f} % MS** (repère : {moy_form_ref:.2f} %).")
         if observations_audit.strip():
             st.markdown(f"- **Observations d'audit / diligences :** {observations_audit.strip()}")
 
@@ -1163,7 +1186,7 @@ else:
             coeff_couts_caches = st.slider("Coeff. coûts cachés / pt absentéisme (part MS)", 0.0050, 0.0250, 0.0135, 0.0005, format="%.4f")
             poids_qvct = st.slider("Poids Prévention QVCT & RSE", 0.0, 0.80, 0.32, 0.02)
             poids_formation = st.slider("Poids Formation", 0.0, 0.80, 0.28, 0.02)
-            poids_social = st.slider("Poids Action sociale / PSC / avantages", 0.0, 0.80, 0.25, 0.02)
+            poids_social = st.slider("Poids Œuvres sociales / action sociale", 0.0, 0.80, 0.25, 0.02)
             poids_non_rempl = st.slider("Poids surcharge non-remplacement", 0.0, 0.15, 0.045, 0.005, format="%.3f")
 
     etat_courant = consolider_etat_courant(con, annee_courante, df_hist)
