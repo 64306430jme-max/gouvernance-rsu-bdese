@@ -359,14 +359,20 @@ if "Gouvernance" in mode_vue:
                 line=dict(color="#2563eb", width=3.5),
             )
         )
-        fig_ms.add_vline(x=2026, line_dash="dot", line_color="#dc2626", annotation_text="État 2026")
+        fig_ms.add_vline(x=2026, line_dash="dot", line_color="#dc2626")
         fig_ms.update_layout(
-            title="Évolution de la Masse Salariale Nette — Chapitre 012 (k€)",
-            xaxis_title="Exercice",
+            title=dict(text="Masse Salariale Nette — Chapitre 012 (k€)", y=0.97, x=0.0, xanchor="left"),
+            xaxis_title="Exercice (ligne rouge pointillée = État 2026)",
             yaxis_title="k€",
-            height=390,
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-            margin=dict(l=20, r=20, t=60, b=20),
+            height=420,
+            legend=dict(
+                orientation="h",
+                yanchor="top",
+                y=-0.22,
+                xanchor="left",
+                x=0,
+            ),
+            margin=dict(l=20, r=20, t=55, b=95),
         )
         st.plotly_chart(fig_ms, use_container_width=True)
 
@@ -399,15 +405,29 @@ if "Gouvernance" in mode_vue:
                 line=dict(color="#10b981", width=3.5),
             )
         )
-        fig_abs.add_hline(y=9.2, line_dash="dot", line_color="#f59e0b", annotation_text="Moyenne Strate DGCL (9,2 %)")
+        fig_abs.add_trace(
+            go.Scatter(
+                x=list(range(2021, 2032)),
+                y=[9.2] * 11,
+                mode="lines",
+                name="Moyenne Strate DGCL (9,2 %)",
+                line=dict(color="#f59e0b", width=2, dash="dot"),
+            )
+        )
         fig_abs.add_vline(x=2026, line_dash="dot", line_color="#dc2626")
         fig_abs.update_layout(
-            title="Trajectoire du Taux d'Absentéisme (%) vs Benchmark Strate",
-            xaxis_title="Exercice",
+            title=dict(text="Taux d'Absentéisme (%) vs Strate DGCL", y=0.97, x=0.0, xanchor="left"),
+            xaxis_title="Exercice (ligne rouge pointillée = État 2026)",
             yaxis_title="%",
-            height=390,
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-            margin=dict(l=20, r=20, t=60, b=20),
+            height=420,
+            legend=dict(
+                orientation="h",
+                yanchor="top",
+                y=-0.22,
+                xanchor="left",
+                x=0,
+            ),
+            margin=dict(l=20, r=20, t=55, b=95),
         )
         st.plotly_chart(fig_abs, use_container_width=True)
 
