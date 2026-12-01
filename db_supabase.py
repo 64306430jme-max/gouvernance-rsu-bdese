@@ -133,7 +133,7 @@ def obtenir_referentiel_benchmark(
         moy_delai = round(84.0 + ajust_taille_delai, 0)
         moy_oeuvres = 690.0
         moy_form = 1.25
-        moy_rse = round(np.clip(56.0 + ajust_taille_rse + delta_anc_rse, 25, 90), 0)
+        moy_rse = round(float(np.clip(56.0 + ajust_taille_rse + delta_anc_rse, 25, 90)), 0)
         moy_marque = 62.0
         moy_turnover = round(max(3.0, 8.2 + delta_anc_turnover), 1)
         moy_derap = 0.5
@@ -169,7 +169,7 @@ def obtenir_referentiel_benchmark(
         moy_delai = round(base_ess["delai"], 0)
         moy_oeuvres = round(base_ess["oeuvres"], 0)
         moy_form = round(base_ess["form"], 2)
-        moy_rse = round(np.clip(base_ess["rse"] + delta_taille_rse + delta_anc_rse, 25, 92), 0)
+        moy_rse = round(float(np.clip(base_ess["rse"] + delta_taille_rse + delta_anc_rse, 25, 92)), 0)
         moy_marque = round(base_ess["marque"], 0)
         moy_turnover = round(max(3.0, base_ess["turn"] + delta_anc_turnover), 1)
         moy_derap = 0.6
@@ -204,7 +204,7 @@ def obtenir_referentiel_benchmark(
         moy_delai = round(base_prive["delai"], 0)
         moy_oeuvres = round(base_prive["oeuvres"], 0)
         moy_form = round(base_prive["form"], 2)
-        moy_rse = round(np.clip(base_prive["rse"] + delta_taille_rse_p + delta_anc_rse, 25, 92), 0)
+        moy_rse = round(float(np.clip(base_prive["rse"] + delta_taille_rse_p + delta_anc_rse, 25, 92)), 0)
         moy_marque = round(base_prive["marque"], 0)
         moy_turnover = round(max(3.0, base_prive["turn"] + delta_anc_turnover), 1)
         moy_derap = 0.5
