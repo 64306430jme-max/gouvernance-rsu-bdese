@@ -29,10 +29,10 @@ from db_supabase import (
 )
 
 # ==============================================================================
-# 1. CONFIGURATION DE LA PAGE & STYLE
+# 1. CONFIGURATION DE LA PAGE & IDENTITÉ ARCHETYPE RH
 # ==============================================================================
 st.set_page_config(
-    page_title="Pilotage RSU / BDESE & Gouvernance 360",
+    page_title="ARCHETYPE RH — Gouvernance RSU / BDESE & Audit",
     page_icon="🏛️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -41,17 +41,47 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+    .archetype-banner {
+        background: linear-gradient(90deg, #0f172a 0%, #1e3a5f 100%);
+        color: #f8fafc;
+        border: 1px solid #334155;
+        border-radius: 12px;
+        padding: 14px 20px;
+        margin-bottom: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+    .archetype-tag {
+        display: inline-block;
+        background: rgba(56, 189, 248, 0.16);
+        color: #7dd3fc;
+        border: 1px solid rgba(125, 211, 252, 0.35);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        padding: 3px 9px;
+        border-radius: 999px;
+        margin-bottom: 4px;
+    }
+    .archetype-sub {
+        font-size: 0.84rem;
+        color: #cbd5e1;
+    }
     .kpi-card {
         background-color: #ffffff;
-        border: 1px solid #e5e7eb;
+        border: 1px solid #e2e8f0;
+        border-top: 3px solid #1e3a5f;
         border-radius: 10px;
         padding: 16px;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        box-shadow: 0 1px 3px rgba(15,23,42,0.05);
         margin-bottom: 10px;
     }
-    .kpi-title { font-size: 0.85rem; color: #6b7280; font-weight: 600; text-transform: uppercase; }
-    .kpi-value { font-size: 1.65rem; color: #111827; font-weight: 700; margin: 4px 0; }
-    .kpi-sub { font-size: 0.82rem; color: #374151; }
+    .kpi-title { font-size: 0.82rem; color: #64748b; font-weight: 600; text-transform: uppercase; }
+    .kpi-value { font-size: 1.65rem; color: #0f172a; font-weight: 700; margin: 4px 0; }
+    .kpi-sub { font-size: 0.82rem; color: #334155; }
     .badge-vert { background:#dcfce7; color:#166534; padding:3px 8px; border-radius:99px; font-weight:600; font-size:0.78rem; }
     .badge-orange { background:#fef3c7; color:#92400e; padding:3px 8px; border-radius:99px; font-weight:600; font-size:0.78rem; }
     .badge-rouge { background:#fee2e2; color:#991b1b; padding:3px 8px; border-radius:99px; font-weight:600; font-size:0.78rem; }
@@ -59,6 +89,21 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+def afficher_entete_archetype_rh(titre_vue: str, sous_titre: str) -> None:
+    st.markdown(
+        f"""
+        <div class="archetype-banner">
+            <div>
+                <div class="archetype-tag">ARCHETYPE RH</div>
+                <div style="font-size: 1.25rem; font-weight: 700; line-height: 1.25;">{html.escape(titre_vue)}</div>
+                <div class="archetype-sub">{html.escape(sous_titre)}</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # ==============================================================================
@@ -404,16 +449,17 @@ def generer_rapport_html_imprimable(
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Compte-rendu IRP / Gouvernance — {html.escape(org_id)}</title>
+<title>ARCHETYPE RH — Compte-rendu IRP / Gouvernance — {html.escape(org_id)}</title>
 <style>
   body {{ font-family: Arial, sans-serif; color: #111827; margin: 28px; line-height: 1.5; }}
+  .brand {{ font-size: 11px; font-weight: bold; letter-spacing: 0.08em; color: #1e3a5f; text-transform: uppercase; margin-bottom: 4px; }}
   h1 {{ font-size: 20px; margin-bottom: 4px; color: #0f172a; }}
   .meta {{ font-size: 13px; color: #475569; margin-bottom: 18px; }}
   h2 {{ font-size: 15px; margin-top: 22px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; color: #1e293b; }}
   table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }}
   th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }}
   th {{ background: #f1f5f9; font-weight: bold; }}
-  .print-btn {{ background: #2563eb; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-bottom: 16px; }}
+  .print-btn {{ background: #1e3a5f; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-bottom: 16px; }}
   @media print {{ .no-print {{ display: none; }} body {{ margin: 12px; }} }}
 </style>
 </head>
@@ -421,6 +467,7 @@ def generer_rapport_html_imprimable(
   <div class="no-print">
     <button class="print-btn" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button>
   </div>
+  <div class="brand">ARCHETYPE RH</div>
   <h1>Compte-rendu de Gouvernance &amp; Dialogue Social (IRP)</h1>
   <div class="meta">
     Structure : <strong>{html.escape(org_id)}</strong> | Repère : <strong>{html.escape(libelle_ref)}</strong> | Exercice : <strong>{annee_courante}</strong> | Horizon : <strong>{annee_courante + 1}–{an_fin}</strong>
@@ -468,7 +515,7 @@ def generer_texte_md_propre(
     an_fin = diag["an_fin"]
     cible_fin = diag["cible_fin"]
     lines = [
-        f"# Compte-rendu de Gouvernance & Dialogue Social (IRP) — {org_id}",
+        f"# ARCHETYPE RH — Compte-rendu de Gouvernance & Dialogue Social (IRP) — {org_id}",
         f"- Repère : {libelle_ref}",
         f"- Exercice de référence : {annee_courante} | Horizon : {annee_courante + 1}–{an_fin}",
         "",
@@ -549,6 +596,9 @@ if st.session_state["org_active"] not in liste_orgs:
     liste_orgs.append(st.session_state["org_active"])
 
 with st.sidebar:
+    st.markdown("### ARCHETYPE RH")
+    st.caption("Gouvernance sociale, RSU / BDESE & Audit")
+    st.divider()
     st.markdown("### 🏛️ Périmètre & Navigation")
     org_choisie = st.selectbox(
         "Structure active",
@@ -637,10 +687,9 @@ lbl_emploi_stable = "Part titulaires / CDI (%)" if est_public else "Part CDI (%)
 # 4. VUE 3 : IMPORT DE FICHIERS BRUTS (CSV, EXCEL AVEC ONGLET, WORD .DOCX)
 # ==============================================================================
 if "Importer" in mode_vue:
-    st.title("📥 Import de Fichiers Bruts (Historique RSU/BDESE & Suivi Mensuel)")
-    st.markdown(
-        "Déposez vos exports **CSV**, **Excel (`.xlsx` / `.xls` avec choix d'onglet)** ou **Word (`.docx`)** : "
-        "le moteur reconnaît les colonnes, convertit les montants en euros si besoin et calcule certains ratios dérivés."
+    afficher_entete_archetype_rh(
+        "Import de Fichiers Bruts (Historique RSU/BDESE & Suivi Mensuel)",
+        f"Structure cible : {st.session_state['org_active']} • Formats CSV, Excel (.xlsx/.xls multi-onglets) et Word (.docx)",
     )
 
     col_org1, col_org2 = st.columns([1.5, 1.5])
@@ -756,8 +805,10 @@ if "Importer" in mode_vue:
 # 4B. VUE ARRÊT SUR IMAGE ANNUEL (12 MOIS ÉCOULÉS — CONSULTATIONS & AUDIT CDC)
 # ==============================================================================
 elif "Arrêt sur image" in mode_vue:
-    st.title("📸 Arrêt sur image annuel (12 mois écoulés — Consultations & Audit)")
-    st.caption(f"Structure : {st.session_state['org_active']} • Repère : {libelle_ref} • Ancienneté : {anciennete_sel}")
+    afficher_entete_archetype_rh(
+        "Arrêt sur image annuel (12 mois écoulés — Consultations & Audit)",
+        f"Structure : {st.session_state['org_active']} • Repère : {libelle_ref} • Ancienneté : {anciennete_sel}",
+    )
     afficher_bloc_pedagogique_et_normes()
 
     annees_dispos = (
@@ -1078,16 +1129,17 @@ elif "Arrêt sur image" in mode_vue:
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Arrêt sur image annuel {annee_arret} — {html.escape(st.session_state['org_active'])}</title>
+<title>ARCHETYPE RH — Arrêt sur image annuel {annee_arret} — {html.escape(st.session_state['org_active'])}</title>
 <style>
   body {{ font-family: Arial, sans-serif; color: #111827; margin: 28px; line-height: 1.5; }}
+  .brand {{ font-size: 11px; font-weight: bold; letter-spacing: 0.08em; color: #1e3a5f; text-transform: uppercase; margin-bottom: 4px; }}
   h1 {{ font-size: 20px; margin-bottom: 4px; color: #0f172a; }}
   .meta {{ font-size: 13px; color: #475569; margin-bottom: 18px; }}
   h2 {{ font-size: 15px; margin-top: 22px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; color: #1e293b; }}
   table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }}
   th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }}
   th {{ background: #f1f5f9; font-weight: bold; }}
-  .print-btn {{ background: #2563eb; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-bottom: 16px; }}
+  .print-btn {{ background: #1e3a5f; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-bottom: 16px; }}
   @media print {{ .no-print {{ display: none; }} body {{ margin: 12px; }} }}
 </style>
 </head>
@@ -1095,6 +1147,7 @@ elif "Arrêt sur image" in mode_vue:
   <div class="no-print">
     <button class="print-btn" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button>
   </div>
+  <div class="brand">ARCHETYPE RH</div>
   <h1>Arrêt sur image annuel ({annee_arret}) — Consultations &amp; Audit</h1>
   <div class="meta">
     Structure : <strong>{html.escape(st.session_state['org_active'])}</strong> | Cadre : <strong>{html.escape(cadre_audit)}</strong> | Repère : <strong>{html.escape(libelle_ref)}</strong> | Mois : <strong>{nb_mois_couverts}/12</strong>
@@ -1112,7 +1165,7 @@ elif "Arrêt sur image" in mode_vue:
 </html>"""
 
         md_lines = [
-            f"# Arrêt sur image annuel ({annee_arret}) — {st.session_state['org_active']}",
+            f"# ARCHETYPE RH — Arrêt sur image annuel ({annee_arret}) — {st.session_state['org_active']}",
             f"- Cadre : {cadre_audit}",
             f"- Repère : {libelle_ref}",
             f"- Mois consolidés : {nb_mois_couverts}/12",
@@ -1130,21 +1183,21 @@ elif "Arrêt sur image" in mode_vue:
             st.download_button(
                 f"⬇️ Bilan annuel {annee_arret} imprimable / PDF (.html)",
                 data=html_arret_complet.encode("utf-8"),
-                file_name=f"arret_sur_image_{st.session_state['org_active']}_{annee_arret}.html",
+                file_name=f"archetype_rh_arret_sur_image_{st.session_state['org_active']}_{annee_arret}.html",
                 mime="text/html",
             )
         with ca2:
             st.download_button(
                 f"⬇️ Compte-rendu annuel {annee_arret} (.md)",
                 data=md_arret.encode("utf-8"),
-                file_name=f"arret_sur_image_{st.session_state['org_active']}_{annee_arret}.md",
+                file_name=f"archetype_rh_arret_sur_image_{st.session_state['org_active']}_{annee_arret}.md",
                 mime="text/markdown",
             )
         with ca3:
             st.download_button(
                 f"⬇️ Tableau annuel {annee_arret} (.csv)",
                 data=df_tab_arret.to_csv(index=False, sep=";").encode("utf-8-sig"),
-                file_name=f"arret_sur_image_{st.session_state['org_active']}_{annee_arret}.csv",
+                file_name=f"archetype_rh_arret_sur_image_{st.session_state['org_active']}_{annee_arret}.csv",
                 mime="text/csv",
             )
 
@@ -1227,8 +1280,10 @@ else:
 
     if "Gouvernance" in mode_vue:
         an_fin = annee_courante + 5
-        st.title(f"🧭 Cockpit de Gouvernance Stratégique ({int(df_passe_present['annee'].min())} – {an_fin})")
-        st.caption(f"Structure : {st.session_state['org_active']} • Repère : {libelle_ref} • Exercice : {annee_courante}")
+        afficher_entete_archetype_rh(
+            f"Cockpit de Gouvernance Stratégique ({int(df_passe_present['annee'].min())} – {an_fin})",
+            f"Structure : {st.session_state['org_active']} • Repère : {libelle_ref} • Exercice : {annee_courante}",
+        )
 
         afficher_bloc_pedagogique_et_normes()
 
@@ -1443,27 +1498,29 @@ else:
             st.download_button(
                 "⬇️ Rapport imprimable / PDF (.html)",
                 data=rapport_html.encode("utf-8"),
-                file_name=f"rapport_irp_{st.session_state['org_active']}_{annee_courante}.html",
+                file_name=f"archetype_rh_rapport_irp_{st.session_state['org_active']}_{annee_courante}.html",
                 mime="text/html",
             )
         with col_dl2:
             st.download_button(
                 "⬇️ Compte-rendu texte (.md)",
                 data=rapport_md.encode("utf-8"),
-                file_name=f"compte_rendu_irp_{st.session_state['org_active']}_{annee_courante}.md",
+                file_name=f"archetype_rh_compte_rendu_irp_{st.session_state['org_active']}_{annee_courante}.md",
                 mime="text/markdown",
             )
         with col_dl3:
             st.download_button(
                 "⬇️ Tableau comparatif (.csv)",
                 data=df_comp_irp.to_csv(index=False, sep=";").encode("utf-8-sig"),
-                file_name=f"tableau_comparatif_irp_{st.session_state['org_active']}_{annee_courante}.csv",
+                file_name=f"archetype_rh_tableau_comparatif_{st.session_state['org_active']}_{annee_courante}.csv",
                 mime="text/csv",
             )
 
     else:
-        st.title(f"⚙️ Atelier de Pilotage Opérationnel — {annee_courante}")
-        st.caption(f"Repère : {libelle_ref} (Absentéisme repère : {moy_abs_ref:.1f} % • Turnover repère : {moy_turnover_ref:.1f} %)")
+        afficher_entete_archetype_rh(
+            f"Atelier de Pilotage Opérationnel — {annee_courante}",
+            f"Structure : {st.session_state['org_active']} • Repère : {libelle_ref} (Absentéisme : {moy_abs_ref:.1f} % • Turnover : {moy_turnover_ref:.1f} %)",
+        )
         afficher_bloc_pedagogique_et_normes()
 
         if df_infra_courante.empty:
