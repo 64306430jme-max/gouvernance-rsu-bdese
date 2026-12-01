@@ -7,6 +7,9 @@ import streamlit as st
 from db_supabase import (
     COLONNES_HIST,
     COLONNES_INFRA,
+    SECTEURS_ESS,
+    TAILLES_COLLECTIVITE,
+    TAILLES_ESS,
     ajouter_plan_action,
     charger_donnees_socle,
     enregistrer_historique_canonique,
@@ -14,6 +17,7 @@ from db_supabase import (
     lire_fichier_upload,
     lister_organisations,
     lister_plans_action,
+    obtenir_referentiel_benchmark,
     preparer_dataframe_brut,
     suggerer_mapping,
 )
@@ -61,9 +65,15 @@ st.markdown(
 # ==============================================================================
 # 2. FONCTIONS MÉTIER : ÉTAT À DATE, FEUX TRICOLORES, PROJECTION & DIAGNOSTIC
 # ==============================================================================
+def valeur_repere(df_ref: pd.DataFrame, code_ind: str, defaut: float) -> float:
+    if df_ref.empty or code_ind not in df_ref["code"].values:
+        return defaut
+    return float(df_ref[df_ref["code"] == code_ind].iloc[0]["moyenne_strate"])
+
+
 def evaluer_feu(code_ind: str, valeur: float, df_ref: pd.DataFrame) -> tuple[str, str, float, float]:
     if df_ref.empty or code_ind not in df_ref["code"].values:
-        return '<span class="badge-orange">🟠 Référentiel non chargé</span>', "#d97706", 0.0, 0.0
+        return '<span class="badge-orange">🟠 Repère indisponible</span>', "#d97706", 0.0, 0.0
     row = df_ref[df_ref["code"] == code_ind].iloc[0]
     moy = float(row["moyenne_strate"])
     ecart = valeur - moy
@@ -72,13 +82,13 @@ def evaluer_feu(code_ind: str, valeur: float, df_ref: pd.DataFrame) -> tuple[str
         if valeur <= float(row["seuil_vert"]):
             return '<span class="badge-vert">🟢 Conforme / Performant</span>', "#16a34a", ecart, moy
         elif valeur <= float(row["seuil_orange"]):
-            return '<span class="badge-orange">🟠 Vigilance strate</span>', "#d97706", ecart, moy
+            return '<span class="badge-orange">🟠 Vigilance périmètre</span>', "#d97706", ecart, moy
         return '<span class="badge-rouge">🔴 Alerte gouvernance</span>', "#dc2626", ecart, moy
     else:
         if valeur >= float(row["seuil_vert"]):
             return '<span class="badge-vert">🟢 Conforme / Performant</span>', "#16a34a", ecart, moy
         elif valeur >= float(row["seuil_orange"]):
-            return '<span class="badge-orange">🟠 Vigilance strate</span>', "#d97706", ecart, moy
+            return '<span class="badge-orange">🟠 Vigilance périmètre</span>', "#d97706", ecart, moy
         return '<span class="badge-rouge">🔴 Alerte gouvernance</span>', "#dc2626", ecart, moy
 
 
@@ -267,6 +277,8 @@ def projeter_5_ans(
 
 def generer_compte_rendu_markdown(
     org_id: str,
+    libelle_ref: str,
+    moy_abs_ref: float,
     annee_courante: int,
     etat: dict,
     df_passe: pd.DataFrame,
@@ -281,56 +293,57 @@ def generer_compte_rendu_markdown(
     cible_fin = df_arbitre.iloc[-1]
     cumul_eco = df_arbitre["economie_couts_caches_ke"].sum()
     ecart_ms_cum = df_arbitre["chapitre_012_ke"].sum() - df_fil_eau["chapitre_012_ke"].sum()
+    ecart_abs_ref = etat["absenteisme_pct"] - moy_abs_ref
 
-    tendance_abs = ""
+    tendance_abs = (
+        f"À date ({annee_courante}), le taux d'absentéisme s'établit à **{etat['absenteisme_pct']} %**, soit **{ecart_abs_ref:+.1f} point(s)** par rapport au repère **{libelle_ref}** ({moy_abs_ref:.1f} %)."
+    )
     if len(df_passe) >= 2:
         delta_abs_hist = float(df_passe.iloc[-1]["absenteisme_pct"]) - float(df_passe.iloc[0]["absenteisme_pct"])
-        tendance_abs = f"Sur la période observée ({int(df_passe.iloc[0]['annee'])}–{annee_courante}), l'absentéisme évolue de **{delta_abs_hist:+.1f} point(s)** pour atteindre **{etat['absenteisme_pct']} %** (repère de strate : 9,2 %)."
-    else:
-        tendance_abs = f"À date ({annee_courante}), le taux d'absentéisme s'établit à **{etat['absenteisme_pct']} %** (repère de strate : 9,2 %)."
+        tendance_abs += f" Sur la série {int(df_passe.iloc[0]['annee'])}–{annee_courante}, l'évolution cumulée est de **{delta_abs_hist:+.1f} point(s)**."
 
     point_tension = ""
     if df_filiere_diag is not None and not df_filiere_diag.empty:
         pire = df_filiere_diag.iloc[0]
         point_tension = (
-            f"\n- **Point de tension opérationnel identifié :** le périmètre **{pire['filiere']}** présente le taux d'absentéisme le plus élevé (**{pire['abs_moyen']} %**) "
-            f"avec un écart budgétaire de **{pire['derive_pct']:+.1f} %** sur la période mensuelle."
+            f"\n- **Périmètre le plus sollicité :** **{pire['filiere']}** affiche un taux d'absentéisme de **{pire['abs_moyen']} %** "
+            f"et un écart budgétaire de **{pire['derive_pct']:+.1f} %** sur la période mensuelle."
         )
 
     return f"""# Compte-rendu de Gouvernance & Diagnostic — {org_id}
-*Exercice de référence : {annee_courante} • Horizon prospectif : {annee_courante + 1}–{an_fin}*
+*Périmètre de comparaison : **{libelle_ref}** • Exercice de référence : **{annee_courante}** • Projection : **{annee_courante + 1}–{an_fin}***
 
 ## 1. Constats à date ({annee_courante})
-- **Masse salariale / Chapitre 012 :** atterrissage estimé à **{etat['chapitre_012_ke']:,.0f} k€** pour **{etat['etp']} ETP**, soit un écart de **{etat['derapage_012_pct']:+.2f} %** par rapport au budget voté ({etat['budget_vote_ke']:,.0f} k€).
+- **Masse salariale / Charges de personnel :** atterrissage estimé à **{etat['chapitre_012_ke']:,.0f} k€** pour **{etat['etp']} ETP**, soit un écart de **{etat['derapage_012_pct']:+.2f} %** face au budget voté ({etat['budget_vote_ke']:,.0f} k€).
 - **Santé sociale & absentéisme :** {tendance_abs}
-- **Marque employeur & RSE :** indice marque employeur à **{etat['score_marque_emp']:.0f}/100** (délai moyen de recrutement : **{etat['delai_recrut_j']:.0f} j**), score RSE à **{etat['score_rse']:.0f}/100**, effort de formation à **{etat['formation_pct']:.2f} %** de la masse salariale et action sociale/PSC à **{etat['oeuvres_soc_eur']:.0f} €/agent**.{point_tension}
+- **Attractivité & RSE :** indice marque employeur à **{etat['score_marque_emp']:.0f}/100** (délai de recrutement moyen : **{etat['delai_recrut_j']:.0f} j**), score RSE à **{etat['score_rse']:.0f}/100**, effort de formation à **{etat['formation_pct']:.2f} %** et action sociale/PSC à **{etat['oeuvres_soc_eur']:.0f} €/agent**.{point_tension}
 
 ## 2. Diagnostic croisé
-- Lorsque l'absentéisme dépasse les repères de référence ou que les délais de recrutement s'allongent, les équipes présentes absorbent la charge via des remplacements, des heures supplémentaires ou un report d'activité.
-- À l'inverse, un sous-investissement prolongé dans la formation, la prévention (QVCT) ou la protection/action sociale tend à fragiliser l'attractivité et la fidélisation à moyen terme.
+- La confrontation au repère **{libelle_ref}** permet d'objectiver si une tension est atypique ou partagée par les structures de même taille ou du même secteur.
+- Les variations d'absentéisme, de délais de recrutement et de charge en heures supplémentaires doivent être lues conjointement : la surcharge des équipes présentes alimente souvent les arrêts de travail et rallonge les délais de pourvoi.
 
-## 3. Analyse du scénario arbitré à horizon {an_fin}
-- **Paramètres retenus :** action sociale/PSC cible à **{oeuvres_cible:.0f} €/agent**, effort de formation cible à **{form_cible:.2f} %**, budget prévention/QVCT/RSE à **{budget_rse_ke:.0f} k€/an**.
-- **Impact financier net :** écart cumulé de masse salariale sur 5 ans de **{ecart_ms_cum:+,.0f} k€** par rapport au *Fil de l'eau*, incluant **{cumul_eco:+,.0f} k€** de coûts cachés évités sur les remplacements et surcoûts liés aux absences.
-- **Trajectoire extra-financière ({an_fin}) :** absentéisme projeté à **{cible_fin['absenteisme_pct']} %**, marque employeur à **{cible_fin['score_marque_emp']:.0f}/100** et score RSE à **{cible_fin['score_rse']:.0f}/100**.
+## 3. Simulation à horizon {an_fin}
+- **Hypothèses retenues :** action sociale/PSC cible à **{oeuvres_cible:.0f} €/agent**, effort de formation cible à **{form_cible:.2f} %**, budget prévention/QVCT/RSE à **{budget_rse_ke:.0f} k€/an**.
+- **Équilibre financier net :** écart cumulé sur 5 ans de **{ecart_ms_cum:+,.0f} k€** par rapport au *Fil de l'eau*, intégrant **{cumul_eco:+,.0f} k€** de coûts cachés évités (remplacements et surcoûts liés aux absences).
+- **Résultats projetés ({an_fin}) :** absentéisme à **{cible_fin['absenteisme_pct']} %**, marque employeur à **{cible_fin['score_marque_emp']:.0f}/100** et score RSE à **{cible_fin['score_rse']:.0f}/100**.
 
-## 4. Recommandations d'arbitrage
-1. Prioriser les actions de prévention et d'organisation sur les filières ou services cumulant fort absentéisme, vacances de postes et dépassement budgétaire.
-2. Vérifier en instance (DOB, CST, CSE ou conseil d'administration) la soutenabilité pluriannuelle du chapitre 012 en intégrant explicitement les coûts cachés évités plutôt que la seule dépense faciale.
+## 4. Pistes d'arbitrage
+1. Cibler prioritairement les filières ou services en alerte sur l'absentéisme et les postes vacants.
+2. Soumettre la trajectoire pluriannuelle à l'instance de gouvernance (DOB, CST, CSE ou CA) en comparant le coût net et les coûts cachés évités au repère **{libelle_ref}**.
 """.replace(",", " ")
 
 
 def afficher_bloc_pedagogique_et_normes():
-    with st.expander("📚 Cadre pédagogique : définitions des ratios, formules et normes de référence"):
+    with st.expander("📚 Cadre pédagogique : définitions des ratios, formules et repères"):
         st.markdown(
             """
-            | Indicateur | Formule / Définition | Cadre réglementaire & repères | Ce qu'il faut surveiller |
+            | Indicateur | Définition & Formule | Repères & Cadre de lecture | Point de vigilance |
             |---|---|---|---|
-            | **Masse salariale (Chap. 012)** | Total des charges de personnel (rémunérations, cotisations, primes). En projection : $\\text{MS}_{N+1} = \\text{MS}_N \\times (1 + \\text{GVT} + \\text{RIFSEEP}) \\times \\text{Ratio ETP}$. | **FPT :** Budget / CFU, débat d'orientation budgétaire (DOB). **Privé/ESS :** BDESE. | Dérive structurelle face aux recettes de fonctionnement et aux marges d'autofinancement. |
-            | **Taux d'absentéisme** | $(\\text{Jours d'absence} / \\text{Jours théoriques}) \\times 100$ (maladie, AT/MP, parentalité). | **FPT :** Rapport social unique (RSU), moyennes **DGCL / CDG** par strate. **Privé/ESS :** BDESE, **DARES / branches**. | Croiser avec la durée des arrêts et les heures supplémentaires pour distinguer tension d'équipe et usure durable. |
-            | **Effort de formation** | $(\\text{Dépenses formation hors cotisation} / \\text{Masse salariale}) \\times 100$. | **FPT :** Plan de formation, **CST**, Lignes Directrices de Gestion (LDG). **Privé/ESS :** Plan de développement des compétences / CSE. | Une baisse prolongée réduit la polyvalence, la mobilité interne et l'employabilité. |
-            | **Action sociale & PSC** | Dépenses d'action sociale (CNAS/COS, restauration, titres-restaurant, mobilités) et participation **PSC** (santé/prévoyance), en `€/agent`. | **FPT :** Délibérations / accords **PSC** et action sociale. **Privé/ESS :** Œuvres sociales CSE / accords collectifs. | Impact direct sur le pouvoir d'achat net, la protection des agents et l'attractivité. |
-            | **Marque employeur & RSE** | Délai moyen de recrutement (jours), turnover, et indicateurs de transition écologique / mobilités / achats responsables. | **FPT :** **Budget Vert**, RSU, égalité professionnelle. **Privé/ESS :** BDESE environnementale, **VSME / CSRD**, ESS. | Cohérence entre les ambitions affichées et les moyens alloués à l'attractivité et à la transition. |
+            | **Masse salariale** | Total des rémunérations, régimes indemnitaires et cotisations/charges sociales. Projection : $\\text{MS}_{N+1} = \\text{MS}_N \\times (1 + \\text{GVT} + \\text{RIFSEEP}) \\times \\text{Ratio ETP}$. | **Collectivités :** budget / CFU, débat d'orientation budgétaire (DOB). **ESS :** budget, BDESE, contraintes des financeurs. | Soutenabilité pluriannuelle face aux recettes et à l'autofinancement. |
+            | **Taux d'absentéisme** | $(\\text{Jours d'absence} / \\text{Jours théoriques}) \\times 100$. | **Collectivités :** RSU, panoramas/études sectorielles (ex. Relyens, WTW, CDG, DGCL). **ESS :** BDESE, repères DARES / CNSA / branches. | À croiser avec la durée des arrêts et la charge des équipes en poste. |
+            | **Effort de formation** | $(\\text{Dépenses de formation hors cotisations} / \\text{Masse salariale}) \\times 100$. | **Collectivités :** plan de formation, CST, LDG. **ESS :** plan de développement des compétences / CSE. | Maintien des compétences, de la polyvalence et des parcours professionnels. |
+            | **Action sociale & PSC** | Dépenses d'action sociale (œuvres sociales, CNAS/COS, mobilités, restauration) et participation employeur **PSC** (santé/prévoyance), en `€/agent`. | **Collectivités :** délibérations / accords PSC & action sociale. **ESS :** accords collectifs / CSE / protection sociale. | Levier direct d'attractivité, de pouvoir d'achat net et de fidélisation. |
+            | **Marque employeur & RSE** | Délai moyen de recrutement (jours), turnover, et indicateurs de transition écologique / mobilités / achats responsables. | **Collectivités :** RSU, Budget Vert, égalité F/H. **ESS :** BDESE environnementale, VSME/CSRD, utilité sociale. | Cohérence entre les ambitions affichées et les moyens alloués. |
             """
         )
 
@@ -404,7 +417,7 @@ def csv_modele_mensuel() -> bytes:
 
 
 # ==============================================================================
-# 3. SÉLECTION D'ORGANISATION & CHARGEMENT SUPABASE + DUCKDB
+# 3. SÉLECTION D'ORGANISATION, REPÈRES SECTORIELS & CHARGEMENT DONNÉES
 # ==============================================================================
 if "org_active" not in st.session_state:
     st.session_state["org_active"] = "demo_val_d_ille"
@@ -416,12 +429,11 @@ if st.session_state["org_active"] not in liste_orgs:
 with st.sidebar:
     st.markdown("### 🏛️ Périmètre & Navigation")
     org_choisie = st.selectbox(
-        "Collectivité / Structure active",
+        "Structure active",
         options=liste_orgs,
         index=liste_orgs.index(st.session_state["org_active"]),
     )
     st.session_state["org_active"] = org_choisie
-    st.divider()
 
     mode_vue = st.radio(
         "Vue active",
@@ -433,7 +445,47 @@ with st.sidebar:
         index=0,
     )
 
-df_ref, df_hist_raw, df_infra_all = charger_donnees_socle(st.session_state["org_active"])
+    st.divider()
+    st.markdown("### 📊 Confrontation aux repères")
+    categorie_jur = st.selectbox(
+        "Type de structure",
+        options=["Collectivité territoriale", "Structure ESS"],
+        index=0,
+    )
+
+    if categorie_jur == "Collectivité territoriale":
+        taille_coll_sel = st.selectbox(
+            "Taille / Strate de la collectivité",
+            options=TAILLES_COLLECTIVITE,
+            index=1,
+        )
+        secteur_ess_sel = SECTEURS_ESS[0]
+        taille_ess_sel = TAILLES_ESS[1]
+    else:
+        taille_coll_sel = TAILLES_COLLECTIVITE[1]
+        secteur_ess_sel = st.selectbox(
+            "Secteur d'activité ESS",
+            options=SECTEURS_ESS,
+            index=0,
+        )
+        taille_ess_sel = st.selectbox(
+            "Taille de la structure ESS",
+            options=TAILLES_ESS,
+            index=1,
+        )
+
+df_ref, libelle_ref = obtenir_referentiel_benchmark(
+    categorie_jur,
+    taille_coll=taille_coll_sel,
+    secteur_ess=secteur_ess_sel,
+    taille_ess=taille_ess_sel,
+)
+moy_abs_ref = valeur_repere(df_ref, "absenteisme", 9.8)
+moy_delai_ref = valeur_repere(df_ref, "delai_recrut", 84.0)
+moy_rse_ref = valeur_repere(df_ref, "score_rse", 56.0)
+moy_marque_ref = valeur_repere(df_ref, "marque_emp", 62.0)
+
+df_hist_raw, df_infra_all = charger_donnees_socle(st.session_state["org_active"])
 df_hist = df_hist_raw.drop(columns=["id", "organisation_id"], errors="ignore") if not df_hist_raw.empty else pd.DataFrame()
 
 annees_infra = sorted([int(a) for a in df_infra_all["annee"].dropna().unique()]) if (not df_infra_all.empty and "annee" in df_infra_all.columns) else []
@@ -449,7 +501,7 @@ con.register("infra_courante", df_infra_courante)
 
 
 # ==============================================================================
-# 4. VUE 3 : IMPORT DE FICHIERS BRUTS (SANS CONVERSION PRÉALABLE)
+# 4. VUE 3 : IMPORT DE FICHIERS BRUTS
 # ==============================================================================
 if "Importer" in mode_vue:
     st.title("📥 Import de Fichiers Bruts (Historique RSU/BDESE & Suivi Mensuel)")
@@ -634,18 +686,18 @@ else:
     if "Gouvernance" in mode_vue:
         an_fin = annee_courante + 5
         st.title(f"🧭 Cockpit de Gouvernance Stratégique ({int(df_passe_present['annee'].min())} – {an_fin})")
-        st.caption(f"Structure : `{st.session_state['org_active']}` • Exercice de référence : **{annee_courante}**")
+        st.caption(f"Structure : `{st.session_state['org_active']}` • Repère actif : **{libelle_ref}** • Exercice : **{annee_courante}**")
 
         afficher_bloc_pedagogique_et_normes()
 
-        st.subheader(f"1. État de santé à date ({annee_courante} vs Repères de Strate)")
+        st.subheader(f"1. État de santé à date ({annee_courante} confronté au repère : {libelle_ref})")
         c1, c2, c3, c4 = st.columns(4)
 
         with c1:
-            badge, _, _, moy_d = evaluer_feu("derapage_012", etat_courant["derapage_012_pct"], df_ref)
+            badge, _, ecart_d, moy_d = evaluer_feu("derapage_012", etat_courant["derapage_012_pct"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
-                    <div class="kpi-title">Atterrissage Chapitre 012 ({annee_courante})</div>
+                    <div class="kpi-title">Atterrissage Masse Salariale ({annee_courante})</div>
                     <div class="kpi-value">{etat_courant['chapitre_012_ke']:,.0f} k€</div>
                     <div class="kpi-sub">Écart vs voté : <b>{etat_courant['derapage_012_pct']:+.2f}%</b> (Repère : {moy_d:+.1f}%) • {etat_courant['etp']} ETP<br>{badge}</div>
                 </div>""".replace(",", " "),
@@ -653,34 +705,34 @@ else:
             )
 
         with c2:
-            badge, _, ecart, moy_a = evaluer_feu("absenteisme", etat_courant["absenteisme_pct"], df_ref)
+            badge, _, ecart_a, moy_a = evaluer_feu("absenteisme", etat_courant["absenteisme_pct"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
                     <div class="kpi-title">Taux d'absentéisme {annee_courante}</div>
                     <div class="kpi-value">{etat_courant['absenteisme_pct']} %</div>
-                    <div class="kpi-sub">Repère strate : <b>{moy_a:.1f} %</b> ({ecart:+.1f} pt)<br>{badge}</div>
+                    <div class="kpi-sub">Repère : <b>{moy_a:.1f} %</b> (Écart : <b>{ecart_a:+.1f} pt</b>)<br>{badge}</div>
                 </div>""",
                 unsafe_allow_html=True,
             )
 
         with c3:
-            badge, _, _, moy_m = evaluer_feu("marque_emp", etat_courant["score_marque_emp"], df_ref)
+            badge, _, ecart_m, moy_m = evaluer_feu("marque_emp", etat_courant["score_marque_emp"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
                     <div class="kpi-title">Indice Marque Employeur</div>
                     <div class="kpi-value">{etat_courant['score_marque_emp']:.0f} / 100</div>
-                    <div class="kpi-sub">Repère : <b>{moy_m:.0f}/100</b> • Délai recrut. : <b>{etat_courant['delai_recrut_j']:.0f} j</b><br>{badge}</div>
+                    <div class="kpi-sub">Repère : <b>{moy_m:.0f}/100</b> ({ecart_m:+.0f} pts) • Délai : <b>{etat_courant['delai_recrut_j']:.0f} j</b> (Repère : {moy_delai_ref:.0f} j)<br>{badge}</div>
                 </div>""",
                 unsafe_allow_html=True,
             )
 
         with c4:
-            badge, _, ecart, moy_r = evaluer_feu("score_rse", etat_courant["score_rse"], df_ref)
+            badge, _, ecart_r, moy_r = evaluer_feu("score_rse", etat_courant["score_rse"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
                     <div class="kpi-title">Score RSE & Transition</div>
                     <div class="kpi-value">{etat_courant['score_rse']:.0f} / 100</div>
-                    <div class="kpi-sub">Repère strate : <b>{moy_r:.0f}/100</b> ({ecart:+.0f} pts)<br>{badge}</div>
+                    <div class="kpi-sub">Repère : <b>{moy_r:.0f}/100</b> (Écart : <b>{ecart_r:+.0f} pts</b>)<br>{badge}</div>
                 </div>""",
                 unsafe_allow_html=True,
             )
@@ -697,7 +749,7 @@ else:
             fig_ms.add_trace(go.Scatter(x=df_plot_ar["annee"], y=df_plot_ar["chapitre_012_ke"], mode="lines+markers", name="Scénario Arbitré", line=dict(color="#2563eb", width=3.5)))
             fig_ms.add_vline(x=annee_courante, line_dash="dot", line_color="#dc2626")
             fig_ms.update_layout(
-                title=dict(text="Masse Salariale Nette — Chapitre 012 (k€)", y=0.97, x=0.0, xanchor="left"),
+                title=dict(text="Masse Salariale Nette (k€)", y=0.97, x=0.0, xanchor="left"),
                 xaxis_title=f"Exercice (ligne rouge = {annee_courante})",
                 yaxis_title="k€",
                 height=420,
@@ -712,10 +764,10 @@ else:
             fig_abs.add_trace(go.Scatter(x=df_passe_present["annee"], y=df_passe_present["absenteisme_pct"], mode="lines+markers", name=f"Historique & {annee_courante}", line=dict(color="#1e293b", width=3)))
             fig_abs.add_trace(go.Scatter(x=df_plot_fe["annee"], y=df_plot_fe["absenteisme_pct"], mode="lines+markers", name="Fil de l'eau", line=dict(color="#ef4444", width=2.5, dash="dash")))
             fig_abs.add_trace(go.Scatter(x=df_plot_ar["annee"], y=df_plot_ar["absenteisme_pct"], mode="lines+markers", name="Scénario Arbitré", line=dict(color="#10b981", width=3.5)))
-            fig_abs.add_trace(go.Scatter(x=x_all, y=[9.2] * len(x_all), mode="lines", name="Repère Strate (9,2 %)", line=dict(color="#f59e0b", width=2, dash="dot")))
+            fig_abs.add_trace(go.Scatter(x=x_all, y=[moy_abs_ref] * len(x_all), mode="lines", name=f"Repère ({moy_abs_ref:.1f} %)", line=dict(color="#f59e0b", width=2, dash="dot")))
             fig_abs.add_vline(x=annee_courante, line_dash="dot", line_color="#dc2626")
             fig_abs.update_layout(
-                title=dict(text="Taux d'Absentéisme (%) vs Repère", y=0.97, x=0.0, xanchor="left"),
+                title=dict(text=f"Taux d'Absentéisme (%) vs {libelle_ref}", y=0.97, x=0.0, xanchor="left"),
                 xaxis_title=f"Exercice (ligne rouge = {annee_courante})",
                 yaxis_title="%",
                 height=420,
@@ -731,14 +783,14 @@ else:
 
         b1, b2, b3 = st.columns([1.2, 1.2, 1.6])
         with b1:
-            st.metric("Écart cumulé Chap. 012 sur 5 ans", f"{ecart_ms:+,.0f} k€".replace(",", " "), f"{cible_fin['etp']} ETP en {an_fin}", delta_color="off")
+            st.metric("Écart cumulé Masse Sal. sur 5 ans", f"{ecart_ms:+,.0f} k€".replace(",", " "), f"{cible_fin['etp']} ETP en {an_fin}", delta_color="off")
             st.metric("Coûts cachés évités (cumul 5 ans)", f"{cumul_eco:+,.0f} k€".replace(",", " "))
         with b2:
             st.metric("Indice Marque Employeur (+5 ans)", f"{cible_fin['score_marque_emp']:.0f} / 100", f"{cible_fin['score_marque_emp'] - etat_courant['score_marque_emp']:+.0f} pts")
             st.metric("Indice RSE & Transition (+5 ans)", f"{cible_fin['score_rse']:.0f} / 100", f"{cible_fin['score_rse'] - etat_courant['score_rse']:+.0f} pts")
         with b3:
             st.info(
-                f"**Synthèse d'arbitrage ({an_fin}) :**\n\n"
+                f"**Synthèse d'arbitrage ({an_fin}) — Repère : {libelle_ref}**\n\n"
                 f"Action sociale/PSC cible : **{oeuvres_cible} €/agent** • Formation cible : **{form_cible} %**. "
                 f"Coûts cachés évités cumulés : **{cumul_eco:,.0f} k€** • Absentéisme projeté en {an_fin} : **{cible_fin['absenteisme_pct']} %**.".replace(",", " ")
             )
@@ -746,6 +798,8 @@ else:
         st.subheader("4. Compte-rendu, Analyse & Diagnostic")
         cr_md = generer_compte_rendu_markdown(
             st.session_state["org_active"],
+            libelle_ref,
+            moy_abs_ref,
             annee_courante,
             etat_courant,
             df_passe_present,
@@ -766,6 +820,7 @@ else:
 
     else:
         st.title(f"⚙️ Atelier de Pilotage Opérationnel — {annee_courante}")
+        st.caption(f"Repère actif : **{libelle_ref}** (Absentéisme de référence : **{moy_abs_ref:.1f} %**)")
         afficher_bloc_pedagogique_et_normes()
 
         if df_infra_courante.empty:
@@ -811,7 +866,7 @@ else:
                 st.plotly_chart(fig_exec, use_container_width=True)
 
             with col_op2:
-                colors = ["#dc2626" if x > 10.0 else ("#f59e0b" if x > 8.8 else "#10b981") for x in df_par_filiere_diag["abs_moyen"]]
+                colors = ["#dc2626" if x > (moy_abs_ref + 0.8) else ("#f59e0b" if x > (moy_abs_ref - 0.5) else "#10b981") for x in df_par_filiere_diag["abs_moyen"]]
                 fig_fil = go.Figure(
                     go.Bar(
                         x=df_par_filiere_diag["abs_moyen"],
@@ -822,16 +877,15 @@ else:
                         textposition="auto",
                     )
                 )
-                fig_fil.add_vline(x=9.2, line_dash="dot", line_color="#1e293b")
-                fig_fil.update_layout(title="Absentéisme & Dérive Budgétaire par Filière", height=350, margin=dict(l=20, r=20, t=50, b=20))
+                fig_fil.add_vline(x=moy_abs_ref, line_dash="dot", line_color="#1e293b")
+                fig_fil.update_layout(title=f"Absentéisme vs {libelle_ref} ({moy_abs_ref:.1f} %)", height=350, margin=dict(l=20, r=20, t=50, b=20))
                 st.plotly_chart(fig_fil, use_container_width=True)
 
             if df_par_filiere_diag is not None and not df_par_filiere_diag.empty:
                 pire_f = df_par_filiere_diag.iloc[0]
                 st.info(
-                    f"**Diagnostic opérationnel :** le périmètre **{pire_f['filiere']}** concentre le taux d'absentéisme le plus élevé "
-                    f"(**{pire_f['abs_moyen']} %** contre un repère de 9,2 %) avec une dérive budgétaire de **{pire_f['derive_pct']:+.1f} %**. "
-                    f"Il convient de vérifier la part des arrêts de travail, des remplacements et des heures supplémentaires sur ce périmètre."
+                    f"**Diagnostic opérationnel ({libelle_ref}) :** le périmètre **{pire_f['filiere']}** présente le taux d'absentéisme le plus élevé "
+                    f"(**{pire_f['abs_moyen']} %** contre un repère de **{moy_abs_ref:.1f} %**) avec un écart budgétaire de **{pire_f['derive_pct']:+.1f} %**."
                 )
 
         st.subheader("📋 Registre des Plans d'Action Correctifs (Supabase)")
