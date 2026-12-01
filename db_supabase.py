@@ -1,11 +1,15 @@
 import io
 import re
 import unicodedata
-from docx import Document
 import numpy as np
 import pandas as pd
 import streamlit as st
 from supabase import Client, create_client
+
+try:
+    from docx import Document
+except ImportError:
+    Document = None
 
 COLONNES_HIST = [
     "annee",
@@ -560,6 +564,11 @@ def lister_onglets_excel(uploaded_file) -> list[str]:
 
 
 def _extraire_df_depuis_docx(raw_bytes: bytes) -> pd.DataFrame:
+    if Document is None:
+        return pd.DataFrame(
+            {"extrait_word": ["Module python-docx non installé : ajoutez python-docx>=1.1.0 dans requirements.txt."]}
+        )
+
     doc = Document(io.BytesIO(raw_bytes))
 
     for table in doc.tables:
