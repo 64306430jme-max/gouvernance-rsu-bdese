@@ -9,11 +9,13 @@ from db_supabase import (
     COLONNES_INFRA,
     ajouter_plan_action,
     charger_donnees_socle,
-    importer_historique_annuel,
-    importer_suivi_mensuel,
+    enregistrer_historique_canonique,
+    enregistrer_mensuel_canonique,
     lire_fichier_upload,
     lister_organisations,
     lister_plans_action,
+    preparer_dataframe_brut,
+    suggerer_mapping,
 )
 
 # ==============================================================================
@@ -43,6 +45,13 @@ st.markdown(
     .badge-vert { background:#dcfce7; color:#166534; padding:3px 8px; border-radius:99px; font-weight:600; font-size:0.78rem; }
     .badge-orange { background:#fef3c7; color:#92400e; padding:3px 8px; border-radius:99px; font-weight:600; font-size:0.78rem; }
     .badge-rouge { background:#fee2e2; color:#991b1b; padding:3px 8px; border-radius:99px; font-weight:600; font-size:0.78rem; }
+    .diag-box {
+        background-color: #f8fafc;
+        border-left: 4px solid #2563eb;
+        border-radius: 6px;
+        padding: 16px 20px;
+        margin-top: 8px;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -50,33 +59,32 @@ st.markdown(
 
 
 # ==============================================================================
-# 2. FONCTIONS MÉTIER : ÉTAT À DATE, FEUX TRICOLORES & PROJECTION N+5
+# 2. FONCTIONS MÉTIER : ÉTAT À DATE, FEUX TRICOLORES, PROJECTION & DIAGNOSTIC
 # ==============================================================================
-def evaluer_feu(code_ind: str, valeur: float, df_ref: pd.DataFrame) -> tuple[str, str, float]:
+def evaluer_feu(code_ind: str, valeur: float, df_ref: pd.DataFrame) -> tuple[str, str, float, float]:
     if df_ref.empty or code_ind not in df_ref["code"].values:
-        return '<span class="badge-orange">🟠 Référentiel non chargé</span>', "#d97706", 0.0
+        return '<span class="badge-orange">🟠 Référentiel non chargé</span>', "#d97706", 0.0, 0.0
     row = df_ref[df_ref["code"] == code_ind].iloc[0]
-    ecart = valeur - float(row["moyenne_strate"])
+    moy = float(row["moyenne_strate"])
+    ecart = valeur - moy
 
     if row["sens"] == "lower_better":
         if valeur <= float(row["seuil_vert"]):
-            return '<span class="badge-vert">🟢 Conforme / Performant</span>', "#16a34a", ecart
+            return '<span class="badge-vert">🟢 Conforme / Performant</span>', "#16a34a", ecart, moy
         elif valeur <= float(row["seuil_orange"]):
-            return '<span class="badge-orange">🟠 Vigilance strate</span>', "#d97706", ecart
-        return '<span class="badge-rouge">🔴 Alerte gouvernance</span>', "#dc2626", ecart
+            return '<span class="badge-orange">🟠 Vigilance strate</span>', "#d97706", ecart, moy
+        return '<span class="badge-rouge">🔴 Alerte gouvernance</span>', "#dc2626", ecart, moy
     else:
         if valeur >= float(row["seuil_vert"]):
-            return '<span class="badge-vert">🟢 Conforme / Performant</span>', "#16a34a", ecart
+            return '<span class="badge-vert">🟢 Conforme / Performant</span>', "#16a34a", ecart, moy
         elif valeur >= float(row["seuil_orange"]):
-            return '<span class="badge-orange">🟠 Vigilance strate</span>', "#d97706", ecart
-        return '<span class="badge-rouge">🔴 Alerte gouvernance</span>', "#dc2626", ecart
+            return '<span class="badge-orange">🟠 Vigilance strate</span>', "#d97706", ecart, moy
+        return '<span class="badge-rouge">🔴 Alerte gouvernance</span>', "#dc2626", ecart, moy
 
 
 def consolider_etat_courant(con: duckdb.DuckDBPyConnection, annee_cible: int, df_hist: pd.DataFrame) -> dict:
-    """Agrège les données mensuelles d'une année en cours ou bascule sur la dernière année historique."""
     has_infra = con.execute("SELECT COUNT(*) FROM infra_courante").fetchone()[0] > 0
 
-    # Valeurs par défaut issues de la dernière année historique connue si dispo
     base = {
         "etp": 220.0,
         "oeuvres_soc_eur": 605.0,
@@ -257,6 +265,76 @@ def projeter_5_ans(
     return pd.DataFrame(rows_fil_eau), pd.DataFrame(rows_arbitre)
 
 
+def generer_compte_rendu_markdown(
+    org_id: str,
+    annee_courante: int,
+    etat: dict,
+    df_passe: pd.DataFrame,
+    df_fil_eau: pd.DataFrame,
+    df_arbitre: pd.DataFrame,
+    oeuvres_cible: float,
+    form_cible: float,
+    budget_rse_ke: float,
+    df_filiere_diag: pd.DataFrame | None = None,
+) -> str:
+    an_fin = annee_courante + 5
+    cible_fin = df_arbitre.iloc[-1]
+    cumul_eco = df_arbitre["economie_couts_caches_ke"].sum()
+    ecart_ms_cum = df_arbitre["chapitre_012_ke"].sum() - df_fil_eau["chapitre_012_ke"].sum()
+
+    tendance_abs = ""
+    if len(df_passe) >= 2:
+        delta_abs_hist = float(df_passe.iloc[-1]["absenteisme_pct"]) - float(df_passe.iloc[0]["absenteisme_pct"])
+        tendance_abs = f"Sur la période observée ({int(df_passe.iloc[0]['annee'])}–{annee_courante}), l'absentéisme évolue de **{delta_abs_hist:+.1f} point(s)** pour atteindre **{etat['absenteisme_pct']} %** (repère de strate : 9,2 %)."
+    else:
+        tendance_abs = f"À date ({annee_courante}), le taux d'absentéisme s'établit à **{etat['absenteisme_pct']} %** (repère de strate : 9,2 %)."
+
+    point_tension = ""
+    if df_filiere_diag is not None and not df_filiere_diag.empty:
+        pire = df_filiere_diag.iloc[0]
+        point_tension = (
+            f"\n- **Point de tension opérationnel identifié :** le périmètre **{pire['filiere']}** présente le taux d'absentéisme le plus élevé (**{pire['abs_moyen']} %**) "
+            f"avec un écart budgétaire de **{pire['derive_pct']:+.1f} %** sur la période mensuelle."
+        )
+
+    return f"""# Compte-rendu de Gouvernance & Diagnostic — {org_id}
+*Exercice de référence : {annee_courante} • Horizon prospectif : {annee_courante + 1}–{an_fin}*
+
+## 1. Constats à date ({annee_courante})
+- **Masse salariale / Chapitre 012 :** atterrissage estimé à **{etat['chapitre_012_ke']:,.0f} k€** pour **{etat['etp']} ETP**, soit un écart de **{etat['derapage_012_pct']:+.2f} %** par rapport au budget voté ({etat['budget_vote_ke']:,.0f} k€).
+- **Santé sociale & absentéisme :** {tendance_abs}
+- **Marque employeur & RSE :** indice marque employeur à **{etat['score_marque_emp']:.0f}/100** (délai moyen de recrutement : **{etat['delai_recrut_j']:.0f} j**), score RSE à **{etat['score_rse']:.0f}/100**, effort de formation à **{etat['formation_pct']:.2f} %** de la masse salariale et action sociale/PSC à **{etat['oeuvres_soc_eur']:.0f} €/agent**.{point_tension}
+
+## 2. Diagnostic croisé
+- Lorsque l'absentéisme dépasse les repères de référence ou que les délais de recrutement s'allongent, les équipes présentes absorbent la charge via des remplacements, des heures supplémentaires ou un report d'activité.
+- À l'inverse, un sous-investissement prolongé dans la formation, la prévention (QVCT) ou la protection/action sociale tend à fragiliser l'attractivité et la fidélisation à moyen terme.
+
+## 3. Analyse du scénario arbitré à horizon {an_fin}
+- **Paramètres retenus :** action sociale/PSC cible à **{oeuvres_cible:.0f} €/agent**, effort de formation cible à **{form_cible:.2f} %**, budget prévention/QVCT/RSE à **{budget_rse_ke:.0f} k€/an**.
+- **Impact financier net :** écart cumulé de masse salariale sur 5 ans de **{ecart_ms_cum:+,.0f} k€** par rapport au *Fil de l'eau*, incluant **{cumul_eco:+,.0f} k€** de coûts cachés évités sur les remplacements et surcoûts liés aux absences.
+- **Trajectoire extra-financière ({an_fin}) :** absentéisme projeté à **{cible_fin['absenteisme_pct']} %**, marque employeur à **{cible_fin['score_marque_emp']:.0f}/100** et score RSE à **{cible_fin['score_rse']:.0f}/100**.
+
+## 4. Recommandations d'arbitrage
+1. Prioriser les actions de prévention et d'organisation sur les filières ou services cumulant fort absentéisme, vacances de postes et dépassement budgétaire.
+2. Vérifier en instance (DOB, CST, CSE ou conseil d'administration) la soutenabilité pluriannuelle du chapitre 012 en intégrant explicitement les coûts cachés évités plutôt que la seule dépense faciale.
+""".replace(",", " ")
+
+
+def afficher_bloc_pedagogique_et_normes():
+    with st.expander("📚 Cadre pédagogique : définitions des ratios, formules et normes de référence"):
+        st.markdown(
+            """
+            | Indicateur | Formule / Définition | Cadre réglementaire & repères | Ce qu'il faut surveiller |
+            |---|---|---|---|
+            | **Masse salariale (Chap. 012)** | Total des charges de personnel (rémunérations, cotisations, primes). En projection : $\\text{MS}_{N+1} = \\text{MS}_N \\times (1 + \\text{GVT} + \\text{RIFSEEP}) \\times \\text{Ratio ETP}$. | **FPT :** Budget / CFU, débat d'orientation budgétaire (DOB). **Privé/ESS :** BDESE. | Dérive structurelle face aux recettes de fonctionnement et aux marges d'autofinancement. |
+            | **Taux d'absentéisme** | $(\\text{Jours d'absence} / \\text{Jours théoriques}) \\times 100$ (maladie, AT/MP, parentalité). | **FPT :** Rapport social unique (RSU), moyennes **DGCL / CDG** par strate. **Privé/ESS :** BDESE, **DARES / branches**. | Croiser avec la durée des arrêts et les heures supplémentaires pour distinguer tension d'équipe et usure durable. |
+            | **Effort de formation** | $(\\text{Dépenses formation hors cotisation} / \\text{Masse salariale}) \\times 100$. | **FPT :** Plan de formation, **CST**, Lignes Directrices de Gestion (LDG). **Privé/ESS :** Plan de développement des compétences / CSE. | Une baisse prolongée réduit la polyvalence, la mobilité interne et l'employabilité. |
+            | **Action sociale & PSC** | Dépenses d'action sociale (CNAS/COS, restauration, titres-restaurant, mobilités) et participation **PSC** (santé/prévoyance), en `€/agent`. | **FPT :** Délibérations / accords **PSC** et action sociale. **Privé/ESS :** Œuvres sociales CSE / accords collectifs. | Impact direct sur le pouvoir d'achat net, la protection des agents et l'attractivité. |
+            | **Marque employeur & RSE** | Délai moyen de recrutement (jours), turnover, et indicateurs de transition écologique / mobilités / achats responsables. | **FPT :** **Budget Vert**, RSU, égalité professionnelle. **Privé/ESS :** BDESE environnementale, **VSME / CSRD**, ESS. | Cohérence entre les ambitions affichées et les moyens alloués à l'attractivité et à la transition. |
+            """
+        )
+
+
 def csv_modele_historique() -> bytes:
     df_sample = pd.DataFrame(
         [
@@ -371,81 +449,119 @@ con.register("infra_courante", df_infra_courante)
 
 
 # ==============================================================================
-# 4. VUE 3 : IMPORT DE FICHIERS (HISTORIQUE ANNUEL + SUIVI MENSUEL)
+# 4. VUE 3 : IMPORT DE FICHIERS BRUTS (SANS CONVERSION PRÉALABLE)
 # ==============================================================================
 if "Importer" in mode_vue:
-    st.title("📥 Import de Données (Historique RSU/BDESE & Suivi Mensuel)")
+    st.title("📥 Import de Fichiers Bruts (Historique RSU/BDESE & Suivi Mensuel)")
     st.markdown(
-        "Alimentez ou créez une collectivité / structure dans **Supabase** à partir de fichiers **CSV** ou **Excel (`.xlsx`)**."
+        "Déposez directement vos exports **CSV** ou **Excel (`.xlsx`)** : le moteur reconnaît automatiquement les colonnes, "
+        "convertit les montants en euros si besoin et calcule certains ratios dérivés."
     )
 
     col_org1, col_org2 = st.columns([1.5, 1.5])
     with col_org1:
         nouvelle_org = st.text_input(
-            "Identifiant de la structure cible (sans espace, ex. : `commune_rennes_est`)",
+            "Identifiant de la structure cible (ex. : `commune_chateaugiron`)",
             value=st.session_state["org_active"],
         ).strip().lower().replace(" ", "_")
 
     with col_org2:
         st.markdown("<br>", unsafe_allow_html=True)
-        st.caption(f"Structure sélectionnée pour l'import : **`{nouvelle_org or 'non défini'}`**")
+        st.caption(f"Structure cible : **`{nouvelle_org or 'non défini'}`**")
 
     st.divider()
-
     tab_hist, tab_mens = st.tabs([
-        "📊 1. Historique Annuel (RSU / BDESE — plusieurs années)",
-        "🗓️ 2. Suivi Mensuel (Paie / DSN / Filières)",
+        "📊 1. Historique Annuel brut (RSU / BDESE)",
+        "🗓️ 2. Suivi Mensuel brut (Paie / DSN / Filières)",
     ])
 
-    # --- Onglet 1 : Historique annuel ---
     with tab_hist:
-        st.markdown("Téléchargez le modèle CSV si besoin, complétez vos années (ex. 2021–2025), puis importez votre fichier `.csv` ou `.xlsx`.")
         st.download_button(
-            "⬇️ Télécharger le modèle CSV — Historique Annuel",
+            "⬇️ Télécharger un exemple CSV — Historique Annuel",
             data=csv_modele_historique(),
-            file_name="modele_historique_rsu_bdese.csv",
+            file_name="exemple_historique_rsu_bdese.csv",
             mime="text/csv",
         )
-        st.caption("Colonnes attendues : `" + "`, `".join(COLONNES_HIST) + "`")
+        up_hist = st.file_uploader("Déposer un fichier Historique Annuel brut (.csv, .xlsx, .xls)", type=["csv", "xlsx", "xls"], key="up_hist")
 
-        up_hist = st.file_uploader("Choisir un fichier Historique Annuel (.csv ou .xlsx)", type=["csv", "xlsx", "xls"], key="up_hist")
         if up_hist is not None and nouvelle_org:
             try:
-                df_prev_h = lire_fichier_upload(up_hist)
-                st.dataframe(df_prev_h.head(10), use_container_width=True, hide_index=True)
-                if st.button("✅ Enregistrer l'Historique Annuel dans Supabase", type="primary", key="btn_save_hist"):
-                    nb = importer_historique_annuel(df_prev_h, nouvelle_org)
+                df_brut_h = lire_fichier_upload(up_hist)
+                st.markdown("**Aperçu du fichier brut déposé**")
+                st.dataframe(df_brut_h.head(8), use_container_width=True, hide_index=True)
+
+                sugg_h = suggerer_mapping(df_brut_h, mode="historique")
+                options_cols_h = ["-- Aucune / Valeur par défaut --"] + list(df_brut_h.columns)
+                mapping_h: dict[str, str | None] = {}
+
+                st.markdown("**Correspondance automatique des colonnes (modifiable si besoin)**")
+                cols_cibles_h = COLONNES_HIST + ["budget_formation_ke", "budget_action_sociale_ke", "jours_absence", "jours_theoriques"]
+                grille_h = st.columns(3)
+                for idx_c, cible in enumerate(cols_cibles_h):
+                    def_val = sugg_h.get(cible)
+                    def_idx = options_cols_h.index(def_val) if def_val in options_cols_h else 0
+                    sel = grille_h[idx_c % 3].selectbox(f"Champ cible : `{cible}`", options_cols_h, index=def_idx, key=f"mh_{cible}")
+                    mapping_h[cible] = None if sel == "-- Aucune / Valeur par défaut --" else sel
+
+                df_canon_h, journal_h = preparer_dataframe_brut(df_brut_h, mapping_h, mode="historique")
+                if journal_h:
+                    st.info("**Conversions automatiques appliquées :**\n\n" + "\n".join(f"- {j}" for j in journal_h))
+
+                st.markdown("**Données normalisées prêtes pour l'enregistrement**")
+                st.dataframe(df_canon_h, use_container_width=True, hide_index=True)
+
+                if st.button("✅ Valider et enregistrer l'Historique dans Supabase", type="primary", key="btn_save_hist"):
+                    nb = enregistrer_historique_canonique(df_canon_h, nouvelle_org)
                     st.session_state["org_active"] = nouvelle_org
                     st.cache_data.clear()
                     st.success(f"{nb} ligne(s) d'historique enregistrée(s) pour `{nouvelle_org}` !")
                     st.rerun()
             except Exception as e:
-                st.error(f"Erreur de lecture du fichier : {e}")
+                st.error(f"Erreur lors du traitement du fichier : {e}")
 
-    # --- Onglet 2 : Suivi mensuel ---
     with tab_mens:
-        st.markdown("Importez vos données mensuelles par filière ou service (budget voté, dépenses chapitre 012, absentéisme, postes vacants, fins de CDD, heures sup).")
         st.download_button(
-            "⬇️ Télécharger le modèle CSV — Suivi Mensuel",
+            "⬇️ Télécharger un exemple CSV — Suivi Mensuel",
             data=csv_modele_mensuel(),
-            file_name="modele_suivi_mensuel_dsn.csv",
+            file_name="exemple_suivi_mensuel.csv",
             mime="text/csv",
         )
-        st.caption("Colonnes attendues : `" + "`, `".join(COLONNES_INFRA) + "`")
+        up_mens = st.file_uploader("Déposer un fichier Suivi Mensuel brut (.csv, .xlsx, .xls)", type=["csv", "xlsx", "xls"], key="up_mens")
 
-        up_mens = st.file_uploader("Choisir un fichier Suivi Mensuel (.csv ou .xlsx)", type=["csv", "xlsx", "xls"], key="up_mens")
         if up_mens is not None and nouvelle_org:
             try:
-                df_prev_m = lire_fichier_upload(up_mens)
-                st.dataframe(df_prev_m.head(10), use_container_width=True, hide_index=True)
-                if st.button("✅ Enregistrer le Suivi Mensuel dans Supabase", type="primary", key="btn_save_mens"):
-                    nb = importer_suivi_mensuel(df_prev_m, nouvelle_org)
+                df_brut_m = lire_fichier_upload(up_mens)
+                st.markdown("**Aperçu du fichier brut déposé**")
+                st.dataframe(df_brut_m.head(8), use_container_width=True, hide_index=True)
+
+                sugg_m = suggerer_mapping(df_brut_m, mode="mensuel")
+                options_cols_m = ["-- Aucune / Valeur par défaut --"] + list(df_brut_m.columns)
+                mapping_m: dict[str, str | None] = {}
+
+                st.markdown("**Correspondance automatique des colonnes (modifiable si besoin)**")
+                cols_cibles_m = COLONNES_INFRA + ["jours_absence", "jours_theoriques"]
+                grille_m = st.columns(3)
+                for idx_c, cible in enumerate(cols_cibles_m):
+                    def_val = sugg_m.get(cible)
+                    def_idx = options_cols_m.index(def_val) if def_val in options_cols_m else 0
+                    sel = grille_m[idx_c % 3].selectbox(f"Champ cible : `{cible}`", options_cols_m, index=def_idx, key=f"mm_{cible}")
+                    mapping_m[cible] = None if sel == "-- Aucune / Valeur par défaut --" else sel
+
+                df_canon_m, journal_m = preparer_dataframe_brut(df_brut_m, mapping_m, mode="mensuel")
+                if journal_m:
+                    st.info("**Conversions automatiques appliquées :**\n\n" + "\n".join(f"- {j}" for j in journal_m))
+
+                st.markdown("**Données normalisées prêtes pour l'enregistrement**")
+                st.dataframe(df_canon_m.head(20), use_container_width=True, hide_index=True)
+
+                if st.button("✅ Valider et enregistrer le Suivi Mensuel dans Supabase", type="primary", key="btn_save_mens"):
+                    nb = enregistrer_mensuel_canonique(df_canon_m, nouvelle_org)
                     st.session_state["org_active"] = nouvelle_org
                     st.cache_data.clear()
                     st.success(f"{nb} ligne(s) mensuelle(s) enregistrée(s) pour `{nouvelle_org}` !")
                     st.rerun()
             except Exception as e:
-                st.error(f"Erreur de lecture du fichier : {e}")
+                st.error(f"Erreur lors du traitement du fichier : {e}")
 
 
 # ==============================================================================
@@ -505,54 +621,66 @@ else:
     else:
         df_passe_present = etat_row
 
+    df_par_filiere_diag = None
+    if not df_infra_courante.empty:
+        df_par_filiere_diag = con.execute(
+            """
+            SELECT filiere, ROUND(AVG(absenteisme_pct), 2) AS abs_moyen,
+                   ROUND((SUM(depense_012_ke) - SUM(budget_vote_ke)) / NULLIF(SUM(budget_vote_ke), 0) * 100, 2) AS derive_pct
+            FROM infra_courante GROUP BY filiere ORDER BY abs_moyen DESC
+            """
+        ).df()
+
     if "Gouvernance" in mode_vue:
         an_fin = annee_courante + 5
         st.title(f"🧭 Cockpit de Gouvernance Stratégique ({int(df_passe_present['annee'].min())} – {an_fin})")
         st.caption(f"Structure : `{st.session_state['org_active']}` • Exercice de référence : **{annee_courante}**")
 
-        st.subheader(f"1. État de santé à date ({annee_courante} vs Moyennes de Strate)")
+        afficher_bloc_pedagogique_et_normes()
+
+        st.subheader(f"1. État de santé à date ({annee_courante} vs Repères de Strate)")
         c1, c2, c3, c4 = st.columns(4)
 
         with c1:
-            badge, _, _ = evaluer_feu("derapage_012", etat_courant["derapage_012_pct"], df_ref)
+            badge, _, _, moy_d = evaluer_feu("derapage_012", etat_courant["derapage_012_pct"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
                     <div class="kpi-title">Atterrissage Chapitre 012 ({annee_courante})</div>
                     <div class="kpi-value">{etat_courant['chapitre_012_ke']:,.0f} k€</div>
-                    <div class="kpi-sub">Écart vs Budget voté : <b>{etat_courant['derapage_012_pct']:+.2f}%</b> ({etat_courant['etp']} ETP)<br>{badge}</div>
+                    <div class="kpi-sub">Écart vs voté : <b>{etat_courant['derapage_012_pct']:+.2f}%</b> (Repère : {moy_d:+.1f}%) • {etat_courant['etp']} ETP<br>{badge}</div>
                 </div>""".replace(",", " "),
                 unsafe_allow_html=True,
             )
 
         with c2:
-            badge, _, ecart = evaluer_feu("absenteisme", etat_courant["absenteisme_pct"], df_ref)
+            badge, _, ecart, moy_a = evaluer_feu("absenteisme", etat_courant["absenteisme_pct"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
                     <div class="kpi-title">Taux d'absentéisme {annee_courante}</div>
                     <div class="kpi-value">{etat_courant['absenteisme_pct']} %</div>
-                    <div class="kpi-sub">Moyenne strate : <b>9.2 %</b> ({ecart:+.1f} pt)<br>{badge}</div>
+                    <div class="kpi-sub">Repère strate : <b>{moy_a:.1f} %</b> ({ecart:+.1f} pt)<br>{badge}</div>
                 </div>""",
                 unsafe_allow_html=True,
             )
 
         with c3:
-            badge, _, _ = evaluer_feu("marque_emp", etat_courant["score_marque_emp"], df_ref)
+            badge, _, _, moy_m = evaluer_feu("marque_emp", etat_courant["score_marque_emp"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
                     <div class="kpi-title">Indice Marque Employeur</div>
                     <div class="kpi-value">{etat_courant['score_marque_emp']:.0f} / 100</div>
-                    <div class="kpi-sub">Délai recrutement : <b>{etat_courant['delai_recrut_j']:.0f} j</b><br>{badge}</div>
+                    <div class="kpi-sub">Repère : <b>{moy_m:.0f}/100</b> • Délai recrut. : <b>{etat_courant['delai_recrut_j']:.0f} j</b><br>{badge}</div>
                 </div>""",
                 unsafe_allow_html=True,
             )
 
         with c4:
-            badge, _, ecart = evaluer_feu("score_rse", etat_courant["score_rse"], df_ref)
+            badge, _, ecart, moy_r = evaluer_feu("score_rse", etat_courant["score_rse"], df_ref)
             st.markdown(
                 f"""<div class="kpi-card">
                     <div class="kpi-title">Score RSE & Transition</div>
                     <div class="kpi-value">{etat_courant['score_rse']:.0f} / 100</div>
-                    <div class="kpi-sub">Moyenne strate : <b>56 / 100</b> ({ecart:+.0f} pts)<br>{badge}</div>
+                    <div class="kpi-sub">Repère strate : <b>{moy_r:.0f}/100</b> ({ecart:+.0f} pts)<br>{badge}</div>
                 </div>""",
                 unsafe_allow_html=True,
             )
@@ -584,10 +712,10 @@ else:
             fig_abs.add_trace(go.Scatter(x=df_passe_present["annee"], y=df_passe_present["absenteisme_pct"], mode="lines+markers", name=f"Historique & {annee_courante}", line=dict(color="#1e293b", width=3)))
             fig_abs.add_trace(go.Scatter(x=df_plot_fe["annee"], y=df_plot_fe["absenteisme_pct"], mode="lines+markers", name="Fil de l'eau", line=dict(color="#ef4444", width=2.5, dash="dash")))
             fig_abs.add_trace(go.Scatter(x=df_plot_ar["annee"], y=df_plot_ar["absenteisme_pct"], mode="lines+markers", name="Scénario Arbitré", line=dict(color="#10b981", width=3.5)))
-            fig_abs.add_trace(go.Scatter(x=x_all, y=[9.2] * len(x_all), mode="lines", name="Moyenne Strate (9,2 %)", line=dict(color="#f59e0b", width=2, dash="dot")))
+            fig_abs.add_trace(go.Scatter(x=x_all, y=[9.2] * len(x_all), mode="lines", name="Repère Strate (9,2 %)", line=dict(color="#f59e0b", width=2, dash="dot")))
             fig_abs.add_vline(x=annee_courante, line_dash="dot", line_color="#dc2626")
             fig_abs.update_layout(
-                title=dict(text="Taux d'Absentéisme (%) vs Strate", y=0.97, x=0.0, xanchor="left"),
+                title=dict(text="Taux d'Absentéisme (%) vs Repère", y=0.97, x=0.0, xanchor="left"),
                 xaxis_title=f"Exercice (ligne rouge = {annee_courante})",
                 yaxis_title="%",
                 height=420,
@@ -615,8 +743,31 @@ else:
                 f"Coûts cachés évités cumulés : **{cumul_eco:,.0f} k€** • Absentéisme projeté en {an_fin} : **{cible_fin['absenteisme_pct']} %**.".replace(",", " ")
             )
 
+        st.subheader("4. Compte-rendu, Analyse & Diagnostic")
+        cr_md = generer_compte_rendu_markdown(
+            st.session_state["org_active"],
+            annee_courante,
+            etat_courant,
+            df_passe_present,
+            df_fil_eau,
+            df_arbitre,
+            oeuvres_cible,
+            form_cible,
+            budget_rse_ke,
+            df_par_filiere_diag,
+        )
+        st.markdown(f'<div class="diag-box">{cr_md}</div>', unsafe_allow_html=True)
+        st.download_button(
+            "⬇️ Télécharger le compte-rendu de gouvernance (.md)",
+            data=cr_md.encode("utf-8"),
+            file_name=f"compte_rendu_gouvernance_{st.session_state['org_active']}_{annee_courante}.md",
+            mime="text/markdown",
+        )
+
     else:
         st.title(f"⚙️ Atelier de Pilotage Opérationnel — {annee_courante}")
+        afficher_bloc_pedagogique_et_normes()
+
         if df_infra_courante.empty:
             st.warning("Aucune donnée mensuelle chargée pour cette structure. Utilisez la vue **📥 Importer mes fichiers** dans le menu de gauche.")
         else:
@@ -660,27 +811,28 @@ else:
                 st.plotly_chart(fig_exec, use_container_width=True)
 
             with col_op2:
-                df_par_filiere = con.execute(
-                    """
-                    SELECT filiere, ROUND(AVG(absenteisme_pct), 2) AS abs_moyen,
-                           ROUND((SUM(depense_012_ke) - SUM(budget_vote_ke)) / NULLIF(SUM(budget_vote_ke), 0) * 100, 2) AS derive_pct
-                    FROM infra_courante GROUP BY filiere ORDER BY abs_moyen DESC
-                    """
-                ).df()
-                colors = ["#dc2626" if x > 10.0 else ("#f59e0b" if x > 8.8 else "#10b981") for x in df_par_filiere["abs_moyen"]]
+                colors = ["#dc2626" if x > 10.0 else ("#f59e0b" if x > 8.8 else "#10b981") for x in df_par_filiere_diag["abs_moyen"]]
                 fig_fil = go.Figure(
                     go.Bar(
-                        x=df_par_filiere["abs_moyen"],
-                        y=df_par_filiere["filiere"],
+                        x=df_par_filiere_diag["abs_moyen"],
+                        y=df_par_filiere_diag["filiere"],
                         orientation="h",
                         marker_color=colors,
-                        text=[f"{v}% ({d:+.1f}%)" for v, d in zip(df_par_filiere["abs_moyen"], df_par_filiere["derive_pct"])],
+                        text=[f"{v}% ({d:+.1f}%)" for v, d in zip(df_par_filiere_diag["abs_moyen"], df_par_filiere_diag["derive_pct"])],
                         textposition="auto",
                     )
                 )
                 fig_fil.add_vline(x=9.2, line_dash="dot", line_color="#1e293b")
                 fig_fil.update_layout(title="Absentéisme & Dérive Budgétaire par Filière", height=350, margin=dict(l=20, r=20, t=50, b=20))
                 st.plotly_chart(fig_fil, use_container_width=True)
+
+            if df_par_filiere_diag is not None and not df_par_filiere_diag.empty:
+                pire_f = df_par_filiere_diag.iloc[0]
+                st.info(
+                    f"**Diagnostic opérationnel :** le périmètre **{pire_f['filiere']}** concentre le taux d'absentéisme le plus élevé "
+                    f"(**{pire_f['abs_moyen']} %** contre un repère de 9,2 %) avec une dérive budgétaire de **{pire_f['derive_pct']:+.1f} %**. "
+                    f"Il convient de vérifier la part des arrêts de travail, des remplacements et des heures supplémentaires sur ce périmètre."
+                )
 
         st.subheader("📋 Registre des Plans d'Action Correctifs (Supabase)")
         liste_f_act = ["Technique & Voirie", "Animation, Enfance & Scolaire", "Administrative", "Médico-sociale (CCAS)", "Police Municipale", "Transverse / Direction"]
