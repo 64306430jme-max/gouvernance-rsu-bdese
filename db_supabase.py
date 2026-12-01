@@ -33,6 +33,12 @@ COLONNES_INFRA = [
     "heures_sup",
 ]
 
+TYPES_STRUCTURE = [
+    "Collectivité territoriale",
+    "Structure ESS",
+    "Entreprise privée",
+]
+
 TAILLES_COLLECTIVITE = [
     "Petite collectivité (< 50 agents)",
     "Collectivité intermédiaire (50 à 349 agents)",
@@ -41,9 +47,12 @@ TAILLES_COLLECTIVITE = [
 
 SECTEURS_ESS = [
     "Autres (Moyenne ESS)",
-    "Médico-social & Handicap (ESMS)",
-    "Animation, Sport & Socio-culturel",
-    "Insertion, Mutuelles & Coopératives",
+    "Action sociale, Médico-social & Handicap (ESMS)",
+    "Santé & Soins",
+    "Éducation, Formation & Éducation populaire",
+    "Sport, Culture, Loisirs & Tourisme social",
+    "Insertion, Économie circulaire & Transition écologique",
+    "Banque, Assurance, Mutuelles & Coopératives",
 ]
 
 TAILLES_ESS = [
@@ -52,18 +61,61 @@ TAILLES_ESS = [
     "Grande structure ESS (250 salariés et +)",
 ]
 
+SECTEURS_PRIVE = [
+    "Autres (Moyenne Entreprises)",
+    "Industrie",
+    "Services & Conseil",
+    "Commerce & Distribution",
+    "BTP & Construction",
+    "Santé, Hôtellerie & Services aux personnes",
+]
+
+TAILLES_PRIVE = [
+    "TPE / PME (< 50 salariés)",
+    "ETI / Espace intermédiaire (50 à 249 salariés)",
+    "Grande entreprise (250 salariés et +)",
+]
+
+TRANCHES_ANCIENNETE = [
+    "Structure établie (5 à 15 ans)",
+    "Jeune structure (< 5 ans)",
+    "Structure mature / ancienne (15 ans et +)",
+]
+
 
 def obtenir_referentiel_benchmark(
-    categorie_juridique: str,
+    type_structure: str,
     taille_coll: str = "Collectivité intermédiaire (50 à 349 agents)",
     secteur_ess: str = "Autres (Moyenne ESS)",
     taille_ess: str = "Structure ESS intermédiaire (50 à 249 salariés)",
+    secteur_prive: str = "Autres (Moyenne Entreprises)",
+    taille_prive: str = "ETI / Espace intermédiaire (50 à 249 salariés)",
+    anciennete: str = "Structure établie (5 à 15 ans)",
 ) -> tuple[pd.DataFrame, str]:
     """
     Construit le référentiel de comparaison (moyennes et seuils vert/orange/rouge)
-    selon la taille de collectivité ou le couple (secteur ESS + taille ESS).
+    selon le type de structure, la taille, le secteur (pour l'ESS et le privé)
+    et la tranche d'ancienneté.
     """
-    if categorie_juridique == "Collectivité territoriale":
+    delta_anc_abs = {
+        "Jeune structure (< 5 ans)": -0.3,
+        "Structure établie (5 à 15 ans)": 0.0,
+        "Structure mature / ancienne (15 ans et +)": +0.4,
+    }.get(anciennete, 0.0)
+
+    delta_anc_rse = {
+        "Jeune structure (< 5 ans)": -5.0,
+        "Structure établie (5 à 15 ans)": 0.0,
+        "Structure mature / ancienne (15 ans et +)": +4.0,
+    }.get(anciennete, 0.0)
+
+    delta_anc_turnover = {
+        "Jeune structure (< 5 ans)": +1.5,
+        "Structure établie (5 à 15 ans)": 0.0,
+        "Structure mature / ancienne (15 ans et +)": -0.8,
+    }.get(anciennete, 0.0)
+
+    if type_structure == "Collectivité territoriale":
         ajust_taille_abs = {
             "Petite collectivité (< 50 agents)": -0.7,
             "Collectivité intermédiaire (50 à 349 agents)": 0.0,
@@ -82,52 +134,28 @@ def obtenir_referentiel_benchmark(
             "Grande collectivité / EPCI (350 agents et +)": +7.0,
         }.get(taille_coll, 0.0)
 
-        moy_abs = round(9.8 + ajust_taille_abs, 1)
+        moy_abs = round(9.8 + ajust_taille_abs + delta_anc_abs, 1)
         moy_delai = round(84.0 + ajust_taille_delai, 0)
         moy_oeuvres = 690.0
         moy_form = 1.25
-        moy_rse = round(56.0 + ajust_taille_rse, 0)
+        moy_rse = round(np.clip(56.0 + ajust_taille_rse + delta_anc_rse, 25, 90), 0)
         moy_marque = 62.0
+        moy_turnover = round(max(3.0, 8.2 + delta_anc_turnover), 1)
         moy_derap = 0.5
-        libelle_ref = f"Collectivité — {taille_coll}"
+        libelle_ref = f"Collectivité — {taille_coll} • {anciennete}"
 
-    else:
-        base_secteur = {
-            "Autres (Moyenne ESS)": {
-                "abs": 9.1,
-                "delai": 76.0,
-                "oeuvres": 635.0,
-                "form": 1.30,
-                "rse": 58.0,
-                "marque": 60.0,
-            },
-            "Médico-social & Handicap (ESMS)": {
-                "abs": 11.4,
-                "delai": 92.0,
-                "oeuvres": 620.0,
-                "form": 1.35,
-                "rse": 54.0,
-                "marque": 55.0,
-            },
-            "Animation, Sport & Socio-culturel": {
-                "abs": 8.4,
-                "delai": 68.0,
-                "oeuvres": 540.0,
-                "form": 1.15,
-                "rse": 58.0,
-                "marque": 60.0,
-            },
-            "Insertion, Mutuelles & Coopératives": {
-                "abs": 7.6,
-                "delai": 62.0,
-                "oeuvres": 760.0,
-                "form": 1.45,
-                "rse": 64.0,
-                "marque": 66.0,
-            },
+    elif type_structure == "Structure ESS":
+        base_ess = {
+            "Autres (Moyenne ESS)": {"abs": 9.1, "delai": 76.0, "oeuvres": 635.0, "form": 1.30, "rse": 58.0, "marque": 60.0, "turn": 9.5},
+            "Action sociale, Médico-social & Handicap (ESMS)": {"abs": 11.4, "delai": 92.0, "oeuvres": 620.0, "form": 1.35, "rse": 54.0, "marque": 55.0, "turn": 12.2},
+            "Santé & Soins": {"abs": 10.6, "delai": 88.0, "oeuvres": 660.0, "form": 1.40, "rse": 57.0, "marque": 57.0, "turn": 11.0},
+            "Éducation, Formation & Éducation populaire": {"abs": 7.8, "delai": 66.0, "oeuvres": 580.0, "form": 1.45, "rse": 60.0, "marque": 62.0, "turn": 8.8},
+            "Sport, Culture, Loisirs & Tourisme social": {"abs": 8.2, "delai": 64.0, "oeuvres": 520.0, "form": 1.15, "rse": 59.0, "marque": 61.0, "turn": 11.5},
+            "Insertion, Économie circulaire & Transition écologique": {"abs": 8.9, "delai": 70.0, "oeuvres": 560.0, "form": 1.35, "rse": 67.0, "marque": 60.0, "turn": 13.0},
+            "Banque, Assurance, Mutuelles & Coopératives": {"abs": 7.2, "delai": 58.0, "oeuvres": 820.0, "form": 1.55, "rse": 65.0, "marque": 68.0, "turn": 7.4},
         }.get(
             secteur_ess,
-            {"abs": 9.1, "delai": 76.0, "oeuvres": 635.0, "form": 1.30, "rse": 58.0, "marque": 60.0},
+            {"abs": 9.1, "delai": 76.0, "oeuvres": 635.0, "form": 1.30, "rse": 58.0, "marque": 60.0, "turn": 9.5},
         )
 
         delta_taille_abs = {
@@ -142,19 +170,56 @@ def obtenir_referentiel_benchmark(
             "Grande structure ESS (250 salariés et +)": +6.0,
         }.get(taille_ess, 0.0)
 
-        moy_abs = round(base_secteur["abs"] + delta_taille_abs, 1)
-        moy_delai = round(base_secteur["delai"], 0)
-        moy_oeuvres = round(base_secteur["oeuvres"], 0)
-        moy_form = round(base_secteur["form"], 2)
-        moy_rse = round(base_secteur["rse"] + delta_taille_rse, 0)
-        moy_marque = round(base_secteur["marque"], 0)
+        moy_abs = round(base_ess["abs"] + delta_taille_abs + delta_anc_abs, 1)
+        moy_delai = round(base_ess["delai"], 0)
+        moy_oeuvres = round(base_ess["oeuvres"], 0)
+        moy_form = round(base_ess["form"], 2)
+        moy_rse = round(np.clip(base_ess["rse"] + delta_taille_rse + delta_anc_rse, 25, 92), 0)
+        moy_marque = round(base_ess["marque"], 0)
+        moy_turnover = round(max(3.0, base_ess["turn"] + delta_anc_turnover), 1)
         moy_derap = 0.6
-        libelle_ref = f"ESS — {secteur_ess} • {taille_ess}"
+        libelle_ref = f"ESS — {secteur_ess} • {taille_ess} • {anciennete}"
+
+    else:
+        base_prive = {
+            "Autres (Moyenne Entreprises)": {"abs": 6.8, "delai": 54.0, "oeuvres": 740.0, "form": 1.50, "rse": 56.0, "marque": 64.0, "turn": 10.5},
+            "Industrie": {"abs": 7.4, "delai": 62.0, "oeuvres": 790.0, "form": 1.55, "rse": 58.0, "marque": 62.0, "turn": 8.9},
+            "Services & Conseil": {"abs": 5.2, "delai": 48.0, "oeuvres": 850.0, "form": 1.70, "rse": 60.0, "marque": 68.0, "turn": 13.5},
+            "Commerce & Distribution": {"abs": 7.6, "delai": 45.0, "oeuvres": 650.0, "form": 1.25, "rse": 53.0, "marque": 59.0, "turn": 14.2},
+            "BTP & Construction": {"abs": 7.9, "delai": 56.0, "oeuvres": 710.0, "form": 1.35, "rse": 54.0, "marque": 60.0, "turn": 11.8},
+            "Santé, Hôtellerie & Services aux personnes": {"abs": 8.7, "delai": 58.0, "oeuvres": 590.0, "form": 1.20, "rse": 52.0, "marque": 56.0, "turn": 15.0},
+        }.get(
+            secteur_prive,
+            {"abs": 6.8, "delai": 54.0, "oeuvres": 740.0, "form": 1.50, "rse": 56.0, "marque": 64.0, "turn": 10.5},
+        )
+
+        delta_taille_abs_p = {
+            "TPE / PME (< 50 salariés)": -0.5,
+            "ETI / Espace intermédiaire (50 à 249 salariés)": 0.0,
+            "Grande entreprise (250 salariés et +)": +0.6,
+        }.get(taille_prive, 0.0)
+
+        delta_taille_rse_p = {
+            "TPE / PME (< 50 salariés)": -5.0,
+            "ETI / Espace intermédiaire (50 à 249 salariés)": 0.0,
+            "Grande entreprise (250 salariés et +)": +8.0,
+        }.get(taille_prive, 0.0)
+
+        moy_abs = round(base_prive["abs"] + delta_taille_abs_p + delta_anc_abs, 1)
+        moy_delai = round(base_prive["delai"], 0)
+        moy_oeuvres = round(base_prive["oeuvres"], 0)
+        moy_form = round(base_prive["form"], 2)
+        moy_rse = round(np.clip(base_prive["rse"] + delta_taille_rse_p + delta_anc_rse, 25, 92), 0)
+        moy_marque = round(base_prive["marque"], 0)
+        moy_turnover = round(max(3.0, base_prive["turn"] + delta_anc_turnover), 1)
+        moy_derap = 0.5
+        libelle_ref = f"Entreprise — {secteur_prive} • {taille_prive} • {anciennete}"
 
     rows = [
         ("absenteisme", "Taux d'absentéisme global", "%", moy_abs, round(moy_abs - 0.5, 1), round(moy_abs + 0.8, 1), "lower_better"),
         ("delai_recrut", "Délai moyen de recrutement", "j", moy_delai, round(moy_delai - 8.0, 0), round(moy_delai + 12.0, 0), "lower_better"),
-        ("oeuvres_soc", "Action sociale & PSC / agent", "€", moy_oeuvres, round(moy_oeuvres + 30.0, 0), round(moy_oeuvres - 90.0, 0), "higher_better"),
+        ("turnover", "Taux de turnover annuel", "%", moy_turnover, round(moy_turnover - 1.0, 1), round(moy_turnover + 2.0, 1), "lower_better"),
+        ("oeuvres_soc", "Avantages / Action sociale / pers.", "€", moy_oeuvres, round(moy_oeuvres + 30.0, 0), round(moy_oeuvres - 90.0, 0), "higher_better"),
         ("formation_pct", "Effort formation (hors cotis.)", "% MS", moy_form, round(moy_form + 0.05, 2), round(moy_form - 0.25, 2), "higher_better"),
         ("score_rse", "Indice RSE & Transition", "/100", moy_rse, round(moy_rse + 4.0, 0), round(moy_rse - 8.0, 0), "higher_better"),
         ("marque_emp", "Indice Marque Employeur", "/100", moy_marque, round(moy_marque + 3.0, 0), round(moy_marque - 8.0, 0), "higher_better"),
@@ -167,7 +232,7 @@ def obtenir_referentiel_benchmark(
 SYNONYMES_HIST = {
     "annee": ["annee", "année", "exercice", "an", "year"],
     "statut": ["statut", "type_donnee", "nature", "source"],
-    "etp": ["etp", "effectif_etp", "effectif_moyen", "effectifs_etp", "effectif_total", "nb_agents", "effectif"],
+    "etp": ["etp", "effectif_etp", "effectif_moyen", "effectifs_etp", "effectif_total", "nb_agents", "nb_salaries", "effectif"],
     "chapitre_012_ke": [
         "chapitre_012_ke",
         "chapitre_012",
@@ -179,7 +244,7 @@ SYNONYMES_HIST = {
         "remunerations_charges",
     ],
     "absenteisme_pct": ["absenteisme_pct", "taux_absenteisme", "absenteisme", "taux_abs", "abs_pct"],
-    "oeuvres_soc_eur": ["oeuvres_soc_eur", "action_sociale_eur", "oeuvres_sociales_eur", "psc_eur", "action_sociale_par_agent"],
+    "oeuvres_soc_eur": ["oeuvres_soc_eur", "action_sociale_eur", "oeuvres_sociales_eur", "psc_eur", "avantages_eur", "action_sociale_par_agent"],
     "formation_pct": ["formation_pct", "effort_formation_pct", "taux_formation", "part_formation_ms", "effort_formation"],
     "delai_recrut_j": ["delai_recrut_j", "delai_recrutement", "delai_moyen_recrutement", "duree_vacance_jours", "delai_jours"],
     "turnover_pct": ["turnover_pct", "taux_turnover", "turnover", "rotation_pct", "taux_rotation"],
@@ -198,8 +263,8 @@ SYNONYMES_INFRA = {
     "annee": ["annee", "année", "exercice", "an"],
     "mois": ["mois", "num_mois", "mois_num", "periode_mois"],
     "statut_mois": ["statut_mois", "statut", "nature_mois", "type_suivi"],
-    "filiere": ["filiere", "filière", "service", "direction", "pole", "pôle", "categorie", "metier", "métier"],
-    "etp": ["etp", "effectif_etp", "effectif", "nb_agents", "effectif_mois"],
+    "filiere": ["filiere", "filière", "service", "direction", "pole", "pôle", "etablissement", "établissement", "categorie", "metier", "métier"],
+    "etp": ["etp", "effectif_etp", "effectif", "nb_agents", "nb_salaries", "effectif_mois"],
     "budget_vote_ke": ["budget_vote_ke", "budget_vote", "budget_primitif_ke", "budget_primitif", "budget_alloue_ke", "budget"],
     "depense_012_ke": ["depense_012_ke", "depenses_012_ke", "depense_012", "realise_ke", "realise", "paie_ke", "depense_mensuelle_ke", "depenses"],
     "absenteisme_pct": ["absenteisme_pct", "taux_absenteisme", "absenteisme", "taux_abs", "abs_pct"],
@@ -290,10 +355,10 @@ def preparer_dataframe_brut(
         out["annee"] = out["annee"].astype(int)
 
         if "statut" not in out.columns:
-            out["statut"] = "Import brut RSU/BDESE"
+            out["statut"] = "Import brut"
         else:
-            out["statut"] = out["statut"].fillna("Import brut RSU/BDESE").astype(str).str.strip()
-            out.loc[out["statut"] == "", "statut"] = "Import brut RSU/BDESE"
+            out["statut"] = out["statut"].fillna("Import brut").astype(str).str.strip()
+            out.loc[out["statut"] == "", "statut"] = "Import brut"
 
         for col in [
             "etp",
@@ -336,7 +401,7 @@ def preparer_dataframe_brut(
         if ("oeuvres_soc_eur" not in out.columns or out["oeuvres_soc_eur"].isna().all()) and {"budget_action_sociale_ke", "etp"}.issubset(out.columns):
             mask = out["etp"] > 0
             out.loc[mask, "oeuvres_soc_eur"] = (out.loc[mask, "budget_action_sociale_ke"] * 1000.0) / out.loc[mask, "etp"]
-            journal.append("Action sociale (€/agent) calculée automatiquement depuis le budget action sociale et l'ETP.")
+            journal.append("Action sociale / avantages (€/pers.) calculée automatiquement depuis le budget et l'effectif.")
 
         defaults_hist = {
             "etp": 0.0,
@@ -377,9 +442,9 @@ def preparer_dataframe_brut(
         out["mois"] = out["mois"].astype(int)
 
         if "statut_mois" not in out.columns:
-            out["statut_mois"] = out["mois"].apply(lambda m: "Réalisé DSN" if int(m) <= 11 else "Atterrissage (Proj.)")
+            out["statut_mois"] = out["mois"].apply(lambda m: "Réalisé" if int(m) <= 11 else "Atterrissage (Proj.)")
         else:
-            out["statut_mois"] = out["statut_mois"].fillna("Réalisé DSN").astype(str).str.strip()
+            out["statut_mois"] = out["statut_mois"].fillna("Réalisé").astype(str).str.strip()
 
         for col in ["etp", "budget_vote_ke", "depense_012_ke", "absenteisme_pct", "postes_vacants_90j", "fins_cdd_30j", "heures_sup", "jours_absence", "jours_theoriques"]:
             if col in out.columns:
