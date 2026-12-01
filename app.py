@@ -178,6 +178,11 @@ def projeter_5_ans(
     cible_oeuvres_soc_eur: float,
     cible_formation_pct: float,
     budget_rse_qvct_ke: float,
+    poids_qvct: float = 0.32,
+    poids_formation: float = 0.28,
+    poids_social: float = 0.25,
+    poids_non_rempl: float = 0.045,
+    coeff_couts_caches: float = 0.0135,
     taux_depart_annuel: float = 0.042,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     an0 = int(etat_courant["annee"])
@@ -234,13 +239,17 @@ def projeter_5_ans(
         levier_form = (form_an - 1.0) * 0.35
         levier_social = (oeuvres_an - 600.0) / 500.0
         levier_qvct = (budget_rse_qvct_ke - 25.0) / 60.0
-        surcharge_non_rempl = max(0.0, (95.0 - taux_remplacement_pct) * 0.045)
+        surcharge_non_rempl = max(0.0, (95.0 - taux_remplacement_pct) * poids_non_rempl)
 
-        inflexion_abs = -(0.28 * levier_form + 0.25 * levier_social + 0.32 * levier_qvct) + surcharge_non_rempl + 0.08
+        inflexion_abs = (
+            -(poids_formation * levier_form + poids_social * levier_social + poids_qvct * levier_qvct)
+            + surcharge_non_rempl
+            + 0.08
+        )
         ar_abs = float(np.clip(ar_abs + inflexion_abs, 6.0, 15.0))
 
         pts_abs_evites = fe_abs - ar_abs
-        economie_abs_ke = ar_ms_base * (pts_abs_evites * 0.0135)
+        economie_abs_ke = ar_ms_base * (pts_abs_evites * coeff_couts_caches)
 
         taux_evol_unitaire = (socle_sal_pct + politique_sal_pct) / 100.0
         ar_ms_base = ar_ms_base * ratio_etp * (1.0 + taux_evol_unitaire)
@@ -292,6 +301,7 @@ def generer_compte_rendu_markdown(
     oeuvres_cible: float,
     form_cible: float,
     budget_rse_ke: float,
+    coeff_couts_caches: float,
     df_filiere_diag: pd.DataFrame | None = None,
 ) -> str:
     an_fin = annee_courante + 5
@@ -335,19 +345,19 @@ def generer_compte_rendu_markdown(
 - {nuance_anc}
 - Les variations d'absentéisme, de délais de recrutement, de turnover et de charge en heures supplémentaires doivent être lues conjointement : la tension sur les équipes présentes alimente souvent les arrêts et rallonge les recrutements.
 
-## 3. Simulation à horizon {an_fin}
-- **Hypothèses retenues :** action sociale/PSC/avantages cible à **{oeuvres_cible:.0f} €/pers.**, effort de formation cible à **{form_cible:.2f} %**, budget prévention/QVCT/RSE à **{budget_rse_ke:.0f} k€/an**.
-- **Équilibre financier net :** écart cumulé sur 5 ans de **{ecart_ms_cum:+,.0f} k€** par rapport au *Fil de l'eau*, intégrant **{cumul_eco:+,.0f} k€** de coûts cachés évités.
+## 3. Simulation à horizon {an_fin} *(Hypothèses paramétriques ajustables)*
+- **Hypothèses retenues :** action sociale/PSC/avantages cible à **{oeuvres_cible:.0f} €/pers.**, effort de formation cible à **{form_cible:.2f} %**, budget prévention/QVCT/RSE à **{budget_rse_ke:.0f} k€/an**, coefficient de coûts cachés réglé à **{coeff_couts_caches:.4f}** ({coeff_couts_caches*100:.2f} % de masse salariale par point évité).
+- **Équilibre financier net :** écart cumulé sur 5 ans de **{ecart_ms_cum:+,.0f} k€** par rapport au *Fil de l'eau*, intégrant **{cumul_eco:+,.0f} k€** de coûts cachés évités (estimation paramétrique).
 - **Résultats projetés ({an_fin}) :** absentéisme à **{cible_fin['absenteisme_pct']} %**, marque employeur à **{cible_fin['score_marque_emp']:.0f}/100** et score RSE à **{cible_fin['score_rse']:.0f}/100**.
 
 ## 4. Pistes d'arbitrage
 1. Cibler prioritairement les périmètres cumulant fort absentéisme, postes vacants et dépassement budgétaire.
-2. Soumettre la trajectoire pluriannuelle à l'instance de gouvernance en comparant le coût net et les coûts cachés évités au repère **{libelle_ref}**.
+2. Soumettre la trajectoire pluriannuelle à l'instance de gouvernance en comparant le coût net et les coûts cachés évités au repère **{libelle_ref}**, tout en recalant les coefficients selon les coûts réels de remplacement de la structure.
 """.replace(",", " ")
 
 
 def afficher_bloc_pedagogique_et_normes():
-    with st.expander("📚 Cadre pédagogique : définitions des ratios, formules et repères"):
+    with st.expander("📚 Cadre pédagogique : définitions des ratios, repères et cohérence des hypothèses"):
         st.markdown(
             """
             | Indicateur | Définition & Formule | Repères & Cadre de lecture | Point de vigilance |
@@ -357,6 +367,16 @@ def afficher_bloc_pedagogique_et_normes():
             | **Effort de formation** | $(\\text{Dépenses de formation hors cotisations} / \\text{Masse salariale}) \\times 100$. | **Collectivités :** plan de formation, CST, LDG. **ESS / Entreprise :** plan de développement des compétences, CSE. | Maintien des compétences, de la polyvalence et de l'employabilité. |
             | **Action sociale / PSC / Avantages** | Action sociale, participation PSC (santé/prévoyance) ou avantages/œuvres sociales par personne (`€/pers.`). | **Collectivités :** délibérations/accords PSC & action sociale. **ESS / Entreprise :** accords, CSE, protection sociale. | Levier direct d'attractivité, de pouvoir d'achat net et de fidélisation. |
             | **Marque employeur & RSE** | Délai de recrutement (jours), turnover, et indicateurs de transition écologique / égalité / RSE. | **Collectivités :** RSU, Budget Vert. **ESS / Entreprise :** BDESE, VSME/CSRD, index égalité. | Cohérence entre les ambitions affichées et les moyens alloués. |
+            """
+        )
+        st.markdown(
+            """
+            **Ce qui est cohérent et documenté dans les hypothèses de simulation :**
+            - **Organisation, prévention et surcharge :** Les travaux sur la santé au travail (notamment ANACT / DARES) montrent que l'organisation du travail, la prévention des risques/QVCT, le développement des compétences et la charge d'équipe pèsent significativement sur la santé et l'absentéisme. Donner un poids supérieur à la prévention/QVCT et pénaliser un faible remplacement des départs reflète donc une logique métier cohérente.
+            - **Coûts indirects de l'absence (`0,0135` par défaut) :** Les études sur les coûts cachés de l'absentéisme montrent que l'absence ne se limite pas au maintien de salaire : elle entraîne des coûts de remplacement (intérim, CDD, heures supplémentaires), de réorganisation et de désorganisation. Un coefficient par défaut de `0,0135` (soit ~1,35 % de la masse salariale par point d'absentéisme évité, intégrant environ 1 % de valeur faciale et ~0,35 % de surcoût indirect modéré) constitue un ordre de grandeur prudent.
+
+            **Ce qui reste une hypothèse paramétrique à calibrer par le DRH :**
+            - Les poids numériques exacts (`0,32`, `0,28`, `0,25`, `0,045`) et le coefficient `0,0135` ne sont pas une loi statistique universelle : ils varient selon les métiers, l'obligation de continuité de service ou de remplacement et la politique RH. C'est pourquoi le panneau **« ⚙️ Hypothèses du modèle (DRH) »** dans la barre latérale permet au DRH de les ajuster à tout moment selon les spécificités de son organisation.
             """
         )
 
@@ -692,9 +712,35 @@ else:
         form_cible = st.slider("Plan de formation cible (% Masse Sal.)", 0.50, 2.20, def_form, 0.05)
         budget_rse_ke = st.slider("Budget annuel Prévention QVCT & RSE (k€/an)", 0, 150, def_rse, 5)
 
+        with st.expander("⚙️ Hypothèses du modèle (DRH)"):
+            st.caption("Ajustez ces paramètres d'ordre de grandeur selon les spécificités métier de la structure.")
+            coeff_couts_caches = st.slider(
+                "Coeff. coûts cachés / pt absentéisme (part MS)",
+                0.0050,
+                0.0250,
+                0.0135,
+                0.0005,
+                format="%.4f",
+            )
+            poids_qvct = st.slider("Poids Prévention QVCT & RSE", 0.0, 0.80, 0.32, 0.02)
+            poids_formation = st.slider("Poids Formation", 0.0, 0.80, 0.28, 0.02)
+            poids_social = st.slider("Poids Action sociale / PSC / avantages", 0.0, 0.80, 0.25, 0.02)
+            poids_non_rempl = st.slider("Poids surcharge non-remplacement", 0.0, 0.15, 0.045, 0.005, format="%.3f")
+
     etat_courant = consolider_etat_courant(con, annee_courante, df_hist)
     df_fil_eau, df_arbitre = projeter_5_ans(
-        etat_courant, socle_pct, pol_sal_pct, rempl_pct, oeuvres_cible, form_cible, budget_rse_ke
+        etat_courant,
+        socle_pct,
+        pol_sal_pct,
+        rempl_pct,
+        oeuvres_cible,
+        form_cible,
+        budget_rse_ke,
+        poids_qvct=poids_qvct,
+        poids_formation=poids_formation,
+        poids_social=poids_social,
+        poids_non_rempl=poids_non_rempl,
+        coeff_couts_caches=coeff_couts_caches,
     )
 
     cols_communes = [
@@ -838,7 +884,7 @@ else:
             st.info(
                 f"**Synthèse d'arbitrage ({an_fin}) — Repère : {libelle_ref}**\n\n"
                 f"Cible avantages/action sociale : **{oeuvres_cible} €/pers.** • Formation cible : **{form_cible} %**. "
-                f"Coûts cachés évités cumulés : **{cumul_eco:,.0f} k€** • Absentéisme projeté en {an_fin} : **{cible_fin['absenteisme_pct']} %**.".replace(",", " ")
+                f"Coûts cachés évités cumulés (coeff. {coeff_couts_caches:.4f}) : **{cumul_eco:,.0f} k€** • Absentéisme projeté en {an_fin} : **{cible_fin['absenteisme_pct']} %**.".replace(",", " ")
             )
 
         st.subheader("4. Compte-rendu, Analyse & Diagnostic")
@@ -855,6 +901,7 @@ else:
             oeuvres_cible,
             form_cible,
             budget_rse_ke,
+            coeff_couts_caches,
             df_par_filiere_diag,
         )
         st.markdown(f'<div class="diag-box">{cr_md}</div>', unsafe_allow_html=True)
