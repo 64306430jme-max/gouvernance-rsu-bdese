@@ -40,6 +40,7 @@ TAILLES_COLLECTIVITE = [
 ]
 
 SECTEURS_ESS = [
+    "Autres (Moyenne ESS)",
     "Médico-social & Handicap (ESMS)",
     "Animation, Sport & Socio-culturel",
     "Insertion, Mutuelles & Coopératives",
@@ -55,7 +56,7 @@ TAILLES_ESS = [
 def obtenir_referentiel_benchmark(
     categorie_juridique: str,
     taille_coll: str = "Collectivité intermédiaire (50 à 349 agents)",
-    secteur_ess: str = "Médico-social & Handicap (ESMS)",
+    secteur_ess: str = "Autres (Moyenne ESS)",
     taille_ess: str = "Structure ESS intermédiaire (50 à 249 salariés)",
 ) -> tuple[pd.DataFrame, str]:
     """
@@ -92,6 +93,14 @@ def obtenir_referentiel_benchmark(
 
     else:
         base_secteur = {
+            "Autres (Moyenne ESS)": {
+                "abs": 9.1,
+                "delai": 76.0,
+                "oeuvres": 635.0,
+                "form": 1.30,
+                "rse": 58.0,
+                "marque": 60.0,
+            },
             "Médico-social & Handicap (ESMS)": {
                 "abs": 11.4,
                 "delai": 92.0,
@@ -118,7 +127,7 @@ def obtenir_referentiel_benchmark(
             },
         }.get(
             secteur_ess,
-            {"abs": 9.0, "delai": 75.0, "oeuvres": 640.0, "form": 1.30, "rse": 58.0, "marque": 60.0},
+            {"abs": 9.1, "delai": 76.0, "oeuvres": 635.0, "form": 1.30, "rse": 58.0, "marque": 60.0},
         )
 
         delta_taille_abs = {
