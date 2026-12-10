@@ -142,6 +142,84 @@ def evaluer_feu(code_ind: str, valeur: float, df_ref: pd.DataFrame) -> tuple[str
         return '<span class="badge-rouge">🔴 Alerte gouvernance</span>', "#dc2626", ecart, moy
 
 
+def generer_donnees_socle_ess_demo() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Jeu de démonstration ESS préchargé (profil structure ESS / ESUS ~92 ETP pour démo CDC)."""
+    df_hist_ess = pd.DataFrame(
+        [
+            {"annee": 2022, "statut": "Historique", "etp": 82.0, "chapitre_012_ke": 3120.0, "absenteisme_pct": 8.40, "oeuvres_soc_eur": 510.0, "formation_pct": 1.45, "delai_recrut_j": 68.0, "turnover_pct": 11.4, "score_rse": 68.0, "score_marque_emp": 59.0},
+            {"annee": 2023, "statut": "Historique", "etp": 85.5, "chapitre_012_ke": 3310.0, "absenteisme_pct": 8.90, "oeuvres_soc_eur": 540.0, "formation_pct": 1.55, "delai_recrut_j": 74.0, "turnover_pct": 12.1, "score_rse": 71.0, "score_marque_emp": 57.0},
+            {"annee": 2024, "statut": "Historique", "etp": 88.0, "chapitre_012_ke": 3480.0, "absenteisme_pct": 9.30, "oeuvres_soc_eur": 575.0, "formation_pct": 1.60, "delai_recrut_j": 81.0, "turnover_pct": 12.6, "score_rse": 74.0, "score_marque_emp": 56.0},
+            {"annee": 2025, "statut": "Historique", "etp": 90.0, "chapitre_012_ke": 3610.0, "absenteisme_pct": 9.10, "oeuvres_soc_eur": 600.0, "formation_pct": 1.68, "delai_recrut_j": 78.0, "turnover_pct": 11.9, "score_rse": 76.0, "score_marque_emp": 58.0},
+        ]
+    )
+
+    poles_ess = [
+        # (filiere, etp, budget_m, depenses_12m, abs_12m, vacants_12m, cdd_12m, hsup_12m)
+        (
+            "Accompagnement & Insertion",
+            32.0,
+            108.0,
+            [109.2, 109.8, 108.9, 108.4, 108.1, 108.6, 109.5, 109.7, 108.5, 108.8, 109.1, 109.4],
+            [9.6, 9.9, 9.2, 8.8, 8.5, 8.7, 9.1, 9.4, 8.6, 8.9, 9.3, 9.5],
+            [2, 2, 2, 1, 1, 1, 2, 2, 1, 1, 1, 2],
+            [1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 1],
+            [48, 52, 44, 40, 38, 42, 46, 48, 39, 41, 45, 50],
+        ),
+        (
+            "Médico-social & Soins",
+            28.0,
+            98.0,
+            [100.4, 101.1, 99.8, 99.2, 98.9, 99.5, 101.6, 102.0, 99.4, 99.9, 100.5, 100.8],
+            [11.2, 11.5, 10.6, 10.1, 9.8, 10.2, 11.0, 11.4, 9.9, 10.3, 10.7, 10.9],
+            [2, 2, 2, 2, 1, 1, 2, 2, 1, 1, 2, 2],
+            [1, 1, 0, 1, 0, 1, 2, 1, 0, 1, 0, 1],
+            [64, 68, 58, 54, 50, 55, 70, 72, 52, 56, 60, 62],
+        ),
+        (
+            "Animation & Médiation",
+            18.0,
+            56.0,
+            [55.8, 56.1, 55.9, 56.2, 56.4, 57.0, 58.2, 58.0, 56.1, 56.0, 56.2, 56.3],
+            [7.8, 8.1, 7.4, 7.1, 6.9, 7.3, 7.6, 7.9, 7.0, 7.2, 7.5, 7.7],
+            [1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
+            [1, 0, 1, 0, 1, 1, 2, 1, 0, 0, 0, 1],
+            [22, 24, 20, 22, 26, 32, 38, 36, 21, 20, 23, 25],
+        ),
+        (
+            "Support & Direction",
+            14.0,
+            48.0,
+            [47.9, 48.0, 48.0, 48.1, 48.0, 48.2, 48.1, 48.0, 48.1, 48.0, 48.1, 48.2],
+            [5.4, 5.6, 5.1, 4.9, 4.8, 5.0, 5.2, 5.3, 4.9, 5.0, 5.2, 5.3],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [10, 12, 8, 8, 6, 8, 10, 9, 7, 8, 9, 11],
+        ),
+    ]
+
+    lignes_mensuelles = []
+    for mois_idx in range(12):
+        for filiere, etp, bud_m, deps, abss, vacs, cdds, hsups in poles_ess:
+            lignes_mensuelles.append(
+                {
+                    "annee": 2026,
+                    "mois": mois_idx + 1,
+                    "statut_mois": "Réalisé",
+                    "filiere": filiere,
+                    "etp": etp,
+                    "budget_vote_ke": bud_m,
+                    "depense_012_ke": deps[mois_idx],
+                    "absenteisme_pct": abss[mois_idx],
+                    "postes_vacants_90j": vacs[mois_idx],
+                    "fins_cdd_30j": cdds[mois_idx],
+                    "heures_sup": hsups[mois_idx],
+                }
+            )
+
+    df_infra_ess = pd.DataFrame(lignes_mensuelles)
+    return df_hist_ess, df_infra_ess
+
+
 def consolider_etat_courant(con: duckdb.DuckDBPyConnection, annee_cible: int, df_hist: pd.DataFrame) -> dict:
     has_infra = con.execute("SELECT COUNT(*) FROM infra_courante").fetchone()[0] > 0
 
@@ -306,7 +384,7 @@ def projeter_5_ans(
             np.clip(
                 etat_courant["score_marque_emp"]
                 + idx
-                * (politique_sal_pct * 1.6 + levier_social * 2.8 + levier_form * 2.0 - surcharge_non_rempl * 2.5),
+                - (politique_sal_pct * 1.6 + levier_social * 2.8 + levier_form * 2.0 - surcharge_non_rempl * 2.5),
                 25.0,
                 95.0,
             )
@@ -548,19 +626,19 @@ def afficher_bloc_pedagogique_et_normes():
     with st.expander("📚 Cadre pédagogique : définitions des ratios, repères et cohérence des hypothèses"):
         st.markdown(
             """
-            - **Masse salariale :** total des rémunérations, régimes/primes et cotisations/charges sociales. En projection, elle évolue selon le socle salarial, la politique salariale et le ratio d'effectif (ETP). À suivre au regard des recettes/marges et des arbitrages budgétaires (DOB / BDESE).
-            - **Taux d'absentéisme :** ratio des jours d'absence (maladie, AT/MP, parentalité) sur les jours théoriques travaillés, exprimé en %. À confronter aux repères de taille/secteur et à croiser avec la durée des arrêts, le turnover et l'ancienneté.
-            - **Effort de formation :** part des dépenses de formation (hors cotisations obligatoires) dans la masse salariale (%), en lien avec le plan de développement des compétences / plan de formation et les instances (CST / CSE).
-            - **Budget des œuvres sociales / action sociale :** enveloppe consacrée aux œuvres sociales, action sociale, prestations ou participation santé/prévoyance, suivie en montant global (`k€`) et par personne (`€/pers.`).
-            - **Égalité professionnelle Femmes / Hommes :** suivi distinct de l'égalité F/H (index égalité, écarts de rémunération, accès aux postes et promotions), séparé de la RSE globale et de la marque employeur.
-            - **Stabilité de l'emploi & Accidents du travail/service :** suivis séparément pour distinguer la sécurisation des contrats/postes (`CDI / Titulaires`) de la sinistralité professionnelle (`AT / AS`).
+- **Masse salariale :** total des rémunérations, régimes/primes et cotisations/charges sociales. En projection, elle évolue selon le socle salarial, la politique salariale et le ratio d'effectif (ETP). À suivre au regard des recettes/marges et des arbitrages budgétaires (DOB / BDESE).
+- **Taux d'absentéisme :** ratio des jours d'absence (maladie, AT/MP, parentalité) sur les jours théoriques travaillés, exprimé en %. À confronter aux repères de taille/secteur et à croiser avec la durée des arrêts, le turnover et l'ancienneté.
+- **Effort de formation :** part des dépenses de formation (hors cotisations obligatoires) dans la masse salariale (%), en lien avec le plan de développement des compétences / plan de formation et les instances (CST / CSE).
+- **Budget des œuvres sociales / action sociale :** enveloppe consacrée aux œuvres sociales, action sociale, prestations ou participation santé/prévoyance, suivie en montant global (`k€`) et par personne (`€/pers.`).
+- **Égalité professionnelle Femmes / Hommes :** suivi distinct de l'égalité F/H (index égalité, écarts de rémunération, accès aux postes et promotions), séparé de la RSE globale et de la marque employeur.
+- **Stabilité de l'emploi & Accidents du travail/service :** suivis séparément pour distinguer la sécurisation des contrats/postes (`CDI / Titulaires`) de la sinistralité professionnelle (`AT / AS`).
             """
         )
         st.markdown(
             """
             **Cohérence et limites des hypothèses de simulation :**
-            - Les travaux sur la santé au travail (ANACT, DARES) montrent l'importance de l'organisation du travail, de la prévention/QVCT, de la formation et de la charge d'équipe face aux absences et au non-remplacement.
-            - Les études sur les coûts cachés de l'absentéisme soulignent que l'absence génère aussi des coûts indirects (remplacements, heures supplémentaires, désorganisation). Le coefficient par défaut de **0,0135** (~1,35 % de masse salariale par point évité) est un ordre de grandeur prudent, mais reste une hypothèse paramétrique que le DRH peut ajuster dans **⚙️ Hypothèses du modèle (DRH)** selon les spécificités de sa structure.
+- Les travaux sur la santé au travail (ANACT, DARES) montrent l'importance de l'organisation du travail, de la prévention/QVCT, de la formation et de la charge d'équipe face aux absences et au non-remplacement.
+- Les études sur les coûts cachés de l'absentéisme soulignent que l'absence génère aussi des coûts indirects (remplacements, heures supplémentaires, désorganisation). Le coefficient par défaut de **0,0135** (~1,35 % de masse salariale par point évité) est un ordre de grandeur prudent, mais reste une hypothèse paramétrique que le DRH peut ajuster dans **⚙️ Hypothèses du modèle (DRH)** selon les spécificités de sa structure.
             """
         )
 
@@ -568,8 +646,8 @@ def afficher_bloc_pedagogique_et_normes():
 def csv_modele_historique() -> bytes:
     df_sample = pd.DataFrame(
         [
-            {"annee": 2022, "statut": "Historique", "etp": 145.0, "chapitre_012_ke": 5820.0, "absenteisme_pct": 8.6, "oeuvres_soc_eur": 610.0, "formation_pct": 1.20, "delai_recrut_j": 78.0, "turnover_pct": 6.8, "score_rse": 52.0, "score_marque_emp": 64.0},
-            {"annee": 2023, "statut": "Historique", "etp": 148.0, "chapitre_012_ke": 6050.0, "absenteisme_pct": 9.1, "oeuvres_soc_eur": 640.0, "formation_pct": 1.15, "delai_recrut_j": 84.0, "turnover_pct": 7.4, "score_rse": 56.0, "score_marque_emp": 61.0},
+            {"annee": 2022, "statut": "Historique", "etp": 82.0, "chapitre_012_ke": 3120.0, "absenteisme_pct": 8.4, "oeuvres_soc_eur": 510.0, "formation_pct": 1.45, "delai_recrut_j": 68.0, "turnover_pct": 11.4, "score_rse": 68.0, "score_marque_emp": 59.0},
+            {"annee": 2023, "statut": "Historique", "etp": 85.5, "chapitre_012_ke": 3310.0, "absenteisme_pct": 8.9, "oeuvres_soc_eur": 540.0, "formation_pct": 1.55, "delai_recrut_j": 74.0, "turnover_pct": 12.1, "score_rse": 71.0, "score_marque_emp": 57.0},
         ]
     )
     return df_sample.to_csv(index=False, sep=";").encode("utf-8-sig")
@@ -578,8 +656,8 @@ def csv_modele_historique() -> bytes:
 def csv_modele_mensuel() -> bytes:
     df_sample = pd.DataFrame(
         [
-            {"annee": 2026, "mois": 1, "statut_mois": "Réalisé", "filiere": "Périmètre / Service A", "etp": 52.0, "budget_vote_ke": 180.0, "depense_012_ke": 182.5, "absenteisme_pct": 10.4, "postes_vacants_90j": 3, "fins_cdd_30j": 1, "heures_sup": 140},
-            {"annee": 2026, "mois": 2, "statut_mois": "Réalisé", "filiere": "Périmètre / Service B", "etp": 35.0, "budget_vote_ke": 135.0, "depense_012_ke": 134.2, "absenteisme_pct": 6.5, "postes_vacants_90j": 1, "fins_cdd_30j": 0, "heures_sup": 42},
+            {"annee": 2026, "mois": 1, "statut_mois": "Réalisé", "filiere": "Accompagnement & Insertion", "etp": 32.0, "budget_vote_ke": 108.0, "depense_012_ke": 109.2, "absenteisme_pct": 9.6, "postes_vacants_90j": 2, "fins_cdd_30j": 1, "heures_sup": 48},
+            {"annee": 2026, "mois": 2, "statut_mois": "Réalisé", "filiere": "Médico-social & Soins", "etp": 28.0, "budget_vote_ke": 98.0, "depense_012_ke": 101.1, "absenteisme_pct": 11.5, "postes_vacants_90j": 2, "fins_cdd_30j": 1, "heures_sup": 68},
         ]
     )
     return df_sample.to_csv(index=False, sep=";").encode("utf-8-sig")
@@ -589,11 +667,12 @@ def csv_modele_mensuel() -> bytes:
 # 3. SÉLECTION D'ORGANISATION, REPÈRES SECTORIELS & CHARGEMENT DONNÉES
 # ==============================================================================
 if "org_active" not in st.session_state:
-    st.session_state["org_active"] = "demo_val_d_ille"
+    st.session_state["org_active"] = "demo_ess_cdc"
 
 liste_orgs = lister_organisations()
-if st.session_state["org_active"] not in liste_orgs:
-    liste_orgs.append(st.session_state["org_active"])
+for org_demo in ["demo_ess_cdc", "demo_val_d_ille"]:
+    if org_demo not in liste_orgs:
+        liste_orgs.append(org_demo)
 
 with st.sidebar:
     st.markdown("### ARCHETYPE RH")
@@ -620,7 +699,12 @@ with st.sidebar:
 
     st.divider()
     st.markdown("### 📊 Confrontation aux repères")
-    type_struct = st.selectbox("Type de structure", options=TYPES_STRUCTURE, index=0)
+    idx_type_defaut = (
+        TYPES_STRUCTURE.index("Structure ESS")
+        if ("ess" in org_choisie.lower() and "Structure ESS" in TYPES_STRUCTURE)
+        else 0
+    )
+    type_struct = st.selectbox("Type de structure", options=TYPES_STRUCTURE, index=idx_type_defaut)
 
     taille_coll_sel = TAILLES_COLLECTIVITE[1]
     secteur_ess_sel = SECTEURS_ESS[0]
@@ -661,6 +745,9 @@ moy_oeuvres_ref = valeur_repere(df_ref, "oeuvres_soc", 690.0)
 moy_form_ref = valeur_repere(df_ref, "formation_pct", 1.25)
 
 df_hist_raw, df_infra_all = charger_donnees_socle(st.session_state["org_active"])
+if st.session_state["org_active"] == "demo_ess_cdc" and df_hist_raw.empty and df_infra_all.empty:
+    df_hist_raw, df_infra_all = generer_donnees_socle_ess_demo()
+
 df_hist = df_hist_raw.drop(columns=["id", "organisation_id"], errors="ignore") if not df_hist_raw.empty else pd.DataFrame()
 
 annees_infra = sorted([int(a) for a in df_infra_all["annee"].dropna().unique()]) if (not df_infra_all.empty and "annee" in df_infra_all.columns) else []
@@ -1093,7 +1180,7 @@ elif "Arrêt sur image" in mode_vue:
             "Observations d'audit / points à acter en séance (points forts, réserves, diligences)",
             value="",
             height=90,
-            placeholder="Ex. : Vigilance sur les heures supplémentaires et l'absentéisme en périmètre technique ; vérifier le plan de prévention AT et l'évolution des postes vacants.",
+            placeholder="Ex. : Vigilance sur les heures supplémentaires et l'absentéisme en périmètre médico-social ; vérifier le plan de prévention AT et l'évolution des postes vacants.",
         )
 
         pire_f_arret = df_f12.iloc[0] if not df_f12.empty else None
@@ -1590,11 +1677,11 @@ else:
 
         st.subheader("📋 Registre des Plans d'Action Correctifs (avec volet financier)")
         liste_f_act = [
+            "Accompagnement & Insertion",
+            "Médico-social & Soins",
+            "Animation & Médiation",
+            "Support & Direction",
             "Technique / Opérations",
-            "Accueil / Animation / Services",
-            "Administration / Support",
-            "Soins / Médico-social",
-            "Sécurité / Prévention",
             "Transverse / Direction",
         ]
         col_tab, col_form = st.columns([1.9, 1.1])
