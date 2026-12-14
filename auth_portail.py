@@ -1,5 +1,6 @@
 import os
 import streamlit as st
+import streamlit.components.v1 as components
 from supabase import Client, create_client
 
 
@@ -16,12 +17,7 @@ def _get_secret(nom: str, fallback: str | None = None) -> str:
 
 
 def creer_client_auth() -> Client:
-    """
-    Crée un client Supabase pointant vers le projet central d'authentification
-    (Archetype Cadrage).
-    Utilise SUPABASE_AUTH_URL / SUPABASE_AUTH_KEY en priorité,
-    sinon SUPABASE_URL / SUPABASE_KEY.
-    """
+    """Crée un client Supabase pointant vers le projet central d'authentification."""
     url = _get_secret("SUPABASE_AUTH_URL", "SUPABASE_URL")
     key = _get_secret("SUPABASE_AUTH_KEY", "SUPABASE_KEY")
     if not url or not key:
@@ -35,15 +31,48 @@ def creer_client_auth() -> Client:
 
 def _traiter_lien_email(supabase: Client) -> None:
     """
-    Gère l'arrivée depuis un lien d'invitation ou de réinitialisation de mot de passe
-    envoyé par Supabase (paramètres ?code=... ou ?token_hash=...&type=...).
+    Gère l'arrivée depuis un lien d'invitation ou de réinitialisation Supabase
+    (y compris les liens par défaut contenant #access_token=...).
     """
+    # Convertit automatiquement #access_token=... en ?access_token=... pour Streamlit
+    if "auth_session" not in st.session_state:
+        components.html(
+            """
+            <script>
+            try {
+                const hash = window.parent.location.hash;
+                if (hash && hash.includes('access_token=')) {
+                    const newUrl = window.parent.location.pathname + '?' + hash.substring(1);
+                    window.parent.location.replace(newUrl);
+                }
+            } catch (e) {}
+            </script>
+            """,
+            height=0,
+        )
+
     params = st.query_params
+    access_token = params.get("access_token")
+    refresh_token = params.get("refresh_token")
     code = params.get("code")
     token_hash = params.get("token_hash")
     type_lien = params.get("type")
 
-    if code and "auth_session" not in st.session_state:
+    if access_token and refresh_token and "auth_session" not in st.session_state:
+        try:
+            res = supabase.auth.set_session(access_token, refresh_token)
+            if res and res.session and res.user:
+                st.session_state["auth_session"] = res.session
+                st.session_state["auth_user"] = res.user
+                if type_lien in ("invite", "recovery"):
+                    st.session_state["doit_definir_mdp"] = True
+                st.query_params.clear()
+                st.rerun()
+        except Exception:
+            st.warning("Le lien d'invitation ou de réinitialisation a expiré ou a déjà été utilisé.")
+            st.query_params.clear()
+
+    elif code and "auth_session" not in st.session_state:
         try:
             res = supabase.auth.exchange_code_for_session({"auth_code": code})
             if res and res.session and res.user:
@@ -51,6 +80,7 @@ def _traiter_lien_email(supabase: Client) -> None:
                 st.session_state["auth_user"] = res.user
                 st.session_state["doit_definir_mdp"] = True
                 st.query_params.clear()
+                st.rerun()
         except Exception:
             st.warning("Le lien d'invitation ou de réinitialisation a expiré ou a déjà été utilisé.")
             st.query_params.clear()
@@ -64,6 +94,7 @@ def _traiter_lien_email(supabase: Client) -> None:
                 if type_lien in ("invite", "recovery"):
                     st.session_state["doit_definir_mdp"] = True
                 st.query_params.clear()
+                st.rerun()
         except Exception:
             st.warning("Le lien d'invitation ou de réinitialisation est invalide ou expiré.")
             st.query_params.clear()
@@ -98,11 +129,7 @@ def _ecran_definir_mot_de_passe(supabase: Client) -> None:
 
 
 def _verifier_droit_plateforme(supabase: Client, email: str, plateforme_slug: str) -> tuple[bool, bool]:
-    """
-    Vérifie dans public.acces_plateformes si l'utilisateur est autorisé
-    sur cette plateforme et s'il est administrateur.
-    Retourne (est_autorise, est_admin).
-    """
+    """Vérifie dans public.acces_plateformes si l'utilisateur est autorisé et/ou admin."""
     session = st.session_state["auth_session"]
     supabase.auth.set_session(session.access_token, session.refresh_token)
 
@@ -136,16 +163,10 @@ def _deconnecter(supabase: Client) -> None:
 
 
 def exiger_connexion(plateforme_slug: str, titre_plateforme: str = "ARCHETYPE") -> dict:
-    """
-    Point d'entrée unique à placer en haut de chaque app.py (après st.set_page_config).
-    Bloque l'affichage tant que l'utilisateur n'est pas connecté et autorisé
-    sur `plateforme_slug`.
-    Retourne un dictionnaire : {"user_id": ..., "email": ..., "est_admin": ...}.
-    """
+    """Point d'entrée unique à placer en haut de chaque app.py (après st.set_page_config)."""
     supabase = creer_client_auth()
     _traiter_lien_email(supabase)
 
-    # 1. Utilisateur non connecté : écran de connexion
     if "auth_user" not in st.session_state or "auth_session" not in st.session_state:
         st.markdown(f"## 🔒 {titre_plateforme} — Connexion")
         st.caption("Accès réservé aux utilisateurs invités.")
@@ -184,11 +205,9 @@ def exiger_connexion(plateforme_slug: str, titre_plateforme: str = "ARCHETYPE") 
 
         st.stop()
 
-    # 2. Utilisateur arrivé par invitation ou réinitialisation : choix du mot de passe
     if st.session_state.get("doit_definir_mdp"):
         _ecran_definir_mot_de_passe(supabase)
 
-    # 3. Vérification des droits sur cette plateforme précise
     user = st.session_state["auth_user"]
     email_connecte = (user.email or "").strip().lower()
     est_autorise, est_admin = _verifier_droit_plateforme(supabase, email_connecte, plateforme_slug)
@@ -202,7 +221,6 @@ def exiger_connexion(plateforme_slug: str, titre_plateforme: str = "ARCHETYPE") 
             _deconnecter(supabase)
         st.stop()
 
-    # 4. Affichage du compte connecté et du bouton déconnexion dans la barre latérale
     with st.sidebar:
         role_txt = "Administrateur" if est_admin else "Utilisateur"
         st.caption(f"👤 **{email_connecte}** ({role_txt})")
