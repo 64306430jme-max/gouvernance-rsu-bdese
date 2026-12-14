@@ -37,7 +37,9 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+from auth_portail import exiger_connexion
 
+utilisateur = exiger_connexion(plateforme_slug="archetype_rh", titre_plateforme="ARCHETYPE RH")
 st.markdown(
     """
     <style>
