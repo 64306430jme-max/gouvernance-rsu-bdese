@@ -40,6 +40,9 @@ st.set_page_config(
 from auth_portail import exiger_connexion
 
 utilisateur = exiger_connexion(plateforme_slug="archetype_rh", titre_plateforme="ARCHETYPE RH")
+from db_supabase import afficher_panneau_admin_donnees
+st.session_state["auth_est_admin"] = utilisateur["est_admin"]
+afficher_panneau_admin_donnees(utilisateur)
 st.markdown(
     """
     <style>
