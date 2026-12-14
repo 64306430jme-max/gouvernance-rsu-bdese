@@ -89,6 +89,24 @@ TRANCHES_ANCIENNETE = [
 ]
 
 
+def _contexte_utilisateur(
+    user_email: str | None = None, est_admin: bool | None = None
+) -> tuple[str | None, bool]:
+    """Récupère automatiquement l'email et le statut admin de la session en cours."""
+    email = user_email
+    if not email and "auth_user" in st.session_state:
+        auth_u = st.session_state["auth_user"]
+        email = getattr(auth_u, "email", None)
+    email_norm = email.strip().lower() if email else None
+
+    if est_admin is not None:
+        admin_flag = bool(est_admin)
+    else:
+        admin_flag = bool(st.session_state.get("auth_est_admin", False))
+
+    return email_norm, admin_flag
+
+
 def obtenir_referentiel_benchmark(
     type_structure: str,
     taille_coll: str = "Collectivité intermédiaire (50 à 349 agents)",
@@ -521,11 +539,16 @@ def seed_infra_2026_if_empty(sb: Client, org_id: str = "demo_val_d_ille") -> Non
     sb.table("gouv_infra_mensuel").insert(payload).execute()
 
 
-def lister_organisations() -> list[str]:
+def lister_organisations(user_email: str | None = None, est_admin: bool | None = None) -> list[str]:
     sb = get_supabase()
+    email, admin = _contexte_utilisateur(user_email, est_admin)
     orgs = {"demo_val_d_ille"}
+
     for table_name in ("gouv_rsu_historique", "gouv_infra_mensuel", "gouv_plans_action"):
-        rows = sb.table(table_name).select("organisation_id").execute().data or []
+        q = sb.table(table_name).select("organisation_id, owner_email")
+        if not admin and email:
+            q = q.eq("owner_email", email)
+        rows = q.execute().data or []
         for r in rows:
             if r.get("organisation_id"):
                 orgs.add(str(r["organisation_id"]))
@@ -533,19 +556,24 @@ def lister_organisations() -> list[str]:
 
 
 @st.cache_data(ttl=60)
-def charger_donnees_socle(org_id: str = "demo_val_d_ille") -> tuple[pd.DataFrame, pd.DataFrame]:
+def _charger_donnees_socle_cache(
+    org_id: str, email_filtre: str | None, is_admin: bool
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     sb = get_supabase()
     if org_id == "demo_val_d_ille":
         seed_infra_2026_if_empty(sb, org_id)
 
-    df_hist = pd.DataFrame(
-        sb.table("gouv_rsu_historique").select("*").eq("organisation_id", org_id).order("annee").execute().data
-    )
-    df_infra = pd.DataFrame(
-        sb.table("gouv_infra_mensuel").select("*").eq("organisation_id", org_id).execute().data
-    )
+    q_hist = sb.table("gouv_rsu_historique").select("*").eq("organisation_id", org_id)
+    q_infra = sb.table("gouv_infra_mensuel").select("*").eq("organisation_id", org_id)
 
-    text_cols = {"organisation_id", "statut", "statut_mois", "filiere"}
+    if org_id != "demo_val_d_ille" and not is_admin and email_filtre:
+        q_hist = q_hist.eq("owner_email", email_filtre)
+        q_infra = q_infra.eq("owner_email", email_filtre)
+
+    df_hist = pd.DataFrame(q_hist.order("annee").execute().data)
+    df_infra = pd.DataFrame(q_infra.execute().data)
+
+    text_cols = {"organisation_id", "owner_email", "statut", "statut_mois", "filiere"}
     for df in (df_hist, df_infra):
         if not df.empty:
             for col in df.columns:
@@ -553,6 +581,15 @@ def charger_donnees_socle(org_id: str = "demo_val_d_ille") -> tuple[pd.DataFrame
                     df[col] = pd.to_numeric(df[col], errors="coerce")
 
     return df_hist, df_infra
+
+
+def charger_donnees_socle(
+    org_id: str = "demo_val_d_ille",
+    user_email: str | None = None,
+    est_admin: bool | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    email, admin = _contexte_utilisateur(user_email, est_admin)
+    return _charger_donnees_socle_cache(org_id, email, admin)
 
 
 def lister_onglets_excel(uploaded_file) -> list[str]:
@@ -628,30 +665,61 @@ def lire_fichier_upload(uploaded_file, sheet_name: str | None = None) -> pd.Data
     return df
 
 
-def enregistrer_historique_canonique(df_canon: pd.DataFrame, org_id: str) -> int:
+def enregistrer_historique_canonique(
+    df_canon: pd.DataFrame,
+    org_id: str,
+    user_email: str | None = None,
+    est_admin: bool | None = None,
+) -> int:
     sb = get_supabase()
+    email, admin = _contexte_utilisateur(user_email, est_admin)
+
+    if org_id == "demo_val_d_ille" and not admin:
+        st.error("La base de démonstration 'demo_val_d_ille' est protégée. Créez votre propre identifiant de structure avant d'importer.")
+        return 0
+
     annees_a_remplacer = [int(a) for a in df_canon["annee"].unique()]
     if annees_a_remplacer:
-        sb.table("gouv_rsu_historique").delete().eq("organisation_id", org_id).in_("annee", annees_a_remplacer).execute()
+        q_del = sb.table("gouv_rsu_historique").delete().eq("organisation_id", org_id).in_("annee", annees_a_remplacer)
+        if not admin and email:
+            q_del = q_del.eq("owner_email", email)
+        q_del.execute()
 
     num_cols = [c for c in COLONNES_HIST if c not in ("annee", "statut")]
     payload = []
     for _, row in df_canon.iterrows():
         item = {"organisation_id": org_id, "annee": int(row["annee"]), "statut": str(row["statut"])}
+        if email:
+            item["owner_email"] = email
         for c in num_cols:
             item[c] = float(row[c])
         payload.append(item)
 
     if payload:
         sb.table("gouv_rsu_historique").insert(payload).execute()
+    _charger_donnees_socle_cache.clear()
     return len(payload)
 
 
-def enregistrer_mensuel_canonique(df_canon: pd.DataFrame, org_id: str) -> int:
+def enregistrer_mensuel_canonique(
+    df_canon: pd.DataFrame,
+    org_id: str,
+    user_email: str | None = None,
+    est_admin: bool | None = None,
+) -> int:
     sb = get_supabase()
+    email, admin = _contexte_utilisateur(user_email, est_admin)
+
+    if org_id == "demo_val_d_ille" and not admin:
+        st.error("La base de démonstration 'demo_val_d_ille' est protégée. Créez votre propre identifiant de structure avant d'importer.")
+        return 0
+
     annees_a_remplacer = [int(a) for a in df_canon["annee"].unique()]
     if annees_a_remplacer:
-        sb.table("gouv_infra_mensuel").delete().eq("organisation_id", org_id).in_("annee", annees_a_remplacer).execute()
+        q_del = sb.table("gouv_infra_mensuel").delete().eq("organisation_id", org_id).in_("annee", annees_a_remplacer)
+        if not admin and email:
+            q_del = q_del.eq("owner_email", email)
+        q_del.execute()
 
     float_cols = ["etp", "budget_vote_ke", "depense_012_ke", "absenteisme_pct"]
     int_cols = ["postes_vacants_90j", "fins_cdd_30j", "heures_sup"]
@@ -665,6 +733,8 @@ def enregistrer_mensuel_canonique(df_canon: pd.DataFrame, org_id: str) -> int:
             "statut_mois": str(row["statut_mois"]),
             "filiere": str(row["filiere"]),
         }
+        if email:
+            item["owner_email"] = email
         for c in float_cols:
             item[c] = float(row[c])
         for c in int_cols:
@@ -674,32 +744,38 @@ def enregistrer_mensuel_canonique(df_canon: pd.DataFrame, org_id: str) -> int:
     for i in range(0, len(payload), 200):
         sb.table("gouv_infra_mensuel").insert(payload[i : i + 200]).execute()
 
+    _charger_donnees_socle_cache.clear()
     return len(payload)
 
 
-def lister_plans_action(org_id: str = "demo_val_d_ille") -> pd.DataFrame:
+def lister_plans_action(
+    org_id: str = "demo_val_d_ille",
+    user_email: str | None = None,
+    est_admin: bool | None = None,
+) -> pd.DataFrame:
     sb = get_supabase()
+    email, admin = _contexte_utilisateur(user_email, est_admin)
+
     try:
-        data = (
+        q = (
             sb.table("gouv_plans_action")
             .select(
                 "id, date_creation, filiere, indicateur_cible, action_libelle, "
-                "responsable, statut, budget_estime_ke, gain_estime_ke"
+                "responsable, statut, budget_estime_ke, gain_estime_ke, owner_email"
             )
             .eq("organisation_id", org_id)
-            .order("id", desc=True)
-            .execute()
-            .data
         )
+        if org_id != "demo_val_d_ille" and not admin and email:
+            q = q.eq("owner_email", email)
+        data = q.order("id", desc=True).execute().data
     except Exception:
-        data = (
+        q = (
             sb.table("gouv_plans_action")
             .select("id, date_creation, filiere, indicateur_cible, action_libelle, responsable, statut")
             .eq("organisation_id", org_id)
-            .order("id", desc=True)
-            .execute()
-            .data
         )
+        data = q.order("id", desc=True).execute().data
+
     df = pd.DataFrame(data or [])
     if not df.empty:
         for col in ("budget_estime_ke", "gain_estime_ke"):
@@ -718,8 +794,16 @@ def ajouter_plan_action(
     org_id: str = "demo_val_d_ille",
     budget_estime_ke: float = 0.0,
     gain_estime_ke: float = 0.0,
+    user_email: str | None = None,
+    est_admin: bool | None = None,
 ) -> None:
     sb = get_supabase()
+    email, admin = _contexte_utilisateur(user_email, est_admin)
+
+    if org_id == "demo_val_d_ille" and not admin:
+        st.warning("La base de démonstration 'demo_val_d_ille' est en lecture seule. Créez votre propre structure pour enregistrer vos actions.")
+        return
+
     payload_complet = {
         "organisation_id": org_id,
         "filiere": filiere,
@@ -730,6 +814,9 @@ def ajouter_plan_action(
         "budget_estime_ke": float(budget_estime_ke),
         "gain_estime_ke": float(gain_estime_ke),
     }
+    if email:
+        payload_complet["owner_email"] = email
+
     try:
         sb.table("gouv_plans_action").insert(payload_complet).execute()
     except Exception:
@@ -739,3 +826,84 @@ def ajouter_plan_action(
             if k not in ("budget_estime_ke", "gain_estime_ke")
         }
         sb.table("gouv_plans_action").insert(payload_base).execute()
+
+
+def lister_structures_admin() -> pd.DataFrame:
+    """Retourne la vue d'ensemble de toutes les structures et propriétaires (Admin)."""
+    sb = get_supabase()
+    stats: dict[tuple[str, str], dict[str, int]] = {}
+
+    for cle, table_name in (
+        ("hist", "gouv_rsu_historique"),
+        ("infra", "gouv_infra_mensuel"),
+        ("plans", "gouv_plans_action"),
+    ):
+        rows = sb.table(table_name).select("organisation_id, owner_email").execute().data or []
+        for r in rows:
+            org = str(r.get("organisation_id") or "")
+            owner = str(r.get("owner_email") or "Partagé / Non attribué")
+            if not org:
+                continue
+            stats.setdefault((org, owner), {"hist": 0, "infra": 0, "plans": 0})
+            stats[(org, owner)][cle] += 1
+
+    lignes = [
+        {
+            "Structure": org,
+            "Propriétaire": owner,
+            "RSU (lignes)": v["hist"],
+            "Mensuel (lignes)": v["infra"],
+            "Plans d'action": v["plans"],
+        }
+        for (org, owner), v in sorted(stats.items())
+    ]
+    return pd.DataFrame(lignes)
+
+
+def supprimer_donnees_organisation(org_id: str, owner_email: str | None = None) -> dict[str, int]:
+    """Supprime toutes les données d'une structure (action réservée à l'administrateur)."""
+    sb = get_supabase()
+    supprimes = {"gouv_rsu_historique": 0, "gouv_infra_mensuel": 0, "gouv_plans_action": 0}
+
+    for table_name in supprimes:
+        q = sb.table(table_name).delete().eq("organisation_id", org_id)
+        if owner_email and owner_email != "Partagé / Non attribué":
+            q = q.eq("owner_email", owner_email)
+        res = q.execute()
+        supprimes[table_name] = len(res.data or [])
+
+    _charger_donnees_socle_cache.clear()
+    return supprimes
+
+
+def afficher_panneau_admin_donnees(utilisateur: dict) -> None:
+    """Affiche dans la barre latérale le panneau d'administration et d'effacement des données."""
+    if not utilisateur.get("est_admin"):
+        return
+
+    with st.sidebar.expander("🛡️ Admin — Gestion & Purge données", expanded=False):
+        df_admin = lister_structures_admin()
+        if df_admin.empty:
+            st.caption("Aucune donnée enregistrée.")
+            return
+
+        st.dataframe(df_admin, use_container_width=True, hide_index=True)
+
+        options = [
+            f"{row['Structure']} ({row['Propriétaire']})"
+            for _, row in df_admin.iterrows()
+        ]
+        choix = st.selectbox("Dossier à supprimer :", options, key="admin_select_purge")
+        idx = options.index(choix)
+        org_cible = str(df_admin.iloc[idx]["Structure"])
+        owner_cible = str(df_admin.iloc[idx]["Propriétaire"])
+
+        confirmer = st.checkbox(
+            f"Confirmer la suppression définitive de « {org_cible} »",
+            key="admin_confirm_purge",
+        )
+        if st.button("🗑️ Effacer ces données", type="primary", disabled=not confirmer, key="admin_btn_purge"):
+            bilan = supprimer_donnees_organisation(org_cible, owner_cible)
+            total = sum(bilan.values())
+            st.success(f"{total} enregistrement(s) supprimé(s) pour « {org_cible} ».")
+            st.rerun()
