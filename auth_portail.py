@@ -34,7 +34,6 @@ def _traiter_lien_email(supabase: Client) -> None:
     Gère l'arrivée depuis un lien d'invitation ou de réinitialisation Supabase
     (y compris les liens par défaut contenant #access_token=...).
     """
-    # Convertit automatiquement #access_token=... en ?access_token=... pour Streamlit
     if "auth_session" not in st.session_state:
         components.html(
             """
